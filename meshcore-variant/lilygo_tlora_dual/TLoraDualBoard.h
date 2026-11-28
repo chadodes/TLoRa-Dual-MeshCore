@@ -2,6 +2,7 @@
 
 #include <Arduino.h>
 #include <esp32-hal-rgb-led.h>
+#include <esp_system.h>
 #include <helpers/ESP32Board.h>
 
 // LILYGO T-LoRa Dual (T-ELRS) — custom MeshCore port, Radio 1 only.
@@ -23,18 +24,33 @@
   #define P_STATUS_LED 5
 #endif
 
+// Boot/stage instrumentation (defined in target.cpp, RTC-backed so the
+// values survive a warm reset): lets a reboot report where it died.
+//   stage 1 = board begin, 2 = setup ready, 3 = TX started, 4 = TX finished
+int  tlora_prev_stage();
+void tlora_set_stage(int stage);
+int  tlora_boot_count_inc();
+
 class TLoraDualBoard : public ESP32Board {
   // Status LED is a single WS2812 NeoPixel on GPIO 5 (GRB), NOT a plain
   // GPIO LED — it only answers the NeoPixel protocol (neopixelWrite).
   //   boot: blue blink (3x) | idle: breathing white | TX: red | RX: green flash
   enum LedMode : uint8_t { LED_BOOT, LED_IDLE, LED_TX, LED_RX };
   LedMode _ledMode = LED_BOOT;
+  bool _bootReportPending = true;
+  int _prevStage = 0;
+  int _bootCount = 0;
   uint32_t _ledBootAt = 0;
   uint32_t _ledRxUntil = 0;
   uint32_t _ledLastTick = 0;
   int32_t _ledLastVal = -1;
 
+  // Global LED brightness scale (percent) - the bare NeoPixel is harsh.
+  static const int LED_BRIGHTNESS_PCT = 15;
   void ledWrite(uint8_t r, uint8_t g, uint8_t b) {
+    r = (uint8_t)((r * LED_BRIGHTNESS_PCT + 50) / 100);
+    g = (uint8_t)((g * LED_BRIGHTNESS_PCT + 50) / 100);
+    b = (uint8_t)((b * LED_BRIGHTNESS_PCT + 50) / 100);
     int32_t packed = ((int32_t)r << 16) | ((int32_t)g << 8) | (int32_t)b;
     if (packed == _ledLastVal) return;
     _ledLastVal = packed;
@@ -47,6 +63,9 @@ class TLoraDualBoard : public ESP32Board {
 
 public:
   void begin() {
+    _prevStage = tlora_prev_stage();
+    _bootCount = tlora_boot_count_inc();
+    tlora_set_stage(1);
     ESP32Board::begin();
     pinMode(P_FEM1_TX, OUTPUT);
     pinMode(P_FEM1_RX, OUTPUT);
@@ -55,9 +74,21 @@ public:
     _ledBootAt = millis();
     _ledMode = LED_BOOT;
     ledWriteNow(0, 0, 110);          // blue: first boot blink
+    tlora_set_stage(2);
   }
 
   void loop() override {
+    if (_bootReportPending) {
+      _bootReportPending = false;
+      static const char* reasonNames[] = {"?", "POWERON", "EXT", "SW", "PANIC",
+        "INT_WDT", "TASK_WDT", "WDT", "DEEPSLEEP", "BROWNOUT", "SDIO"};
+      int rr = (int)esp_reset_reason();
+      Serial.printf("DEBUG: TLora boot #%d reset=%d (%s) prev_stage=%d "
+                    "(1=begin,2=ready,3=tx_start,4=tx_done)\n",
+                    _bootCount, rr,
+                    (rr >= 1 && rr <= 10) ? reasonNames[rr] : "?",
+                    _prevStage);
+    }
     uint32_t now = millis();
     if (now - _ledLastTick < 25) return;   // cap LED updates at ~40 fps
     _ledLastTick = now;
@@ -96,6 +127,7 @@ public:
   }
 
   void onBeforeTransmit() override {
+    tlora_set_stage(3);
     digitalWrite(P_FEM1_RX, LOW);
     digitalWrite(P_FEM1_TX, HIGH);
     _ledMode = LED_TX;
@@ -103,6 +135,7 @@ public:
   }
 
   void onAfterTransmit() override {
+    tlora_set_stage(4);
     digitalWrite(P_FEM1_TX, LOW);
     digitalWrite(P_FEM1_RX, HIGH);
     if (_ledMode == LED_TX) _ledMode = LED_IDLE;

@@ -3,6 +3,14 @@
 
 TLoraDualBoard board;
 
+// RTC memory survives warm resets (watchdog/panic/software) — used by the
+// board's boot report to name the stage the previous run died in.
+static RTC_DATA_ATTR int g_tlora_stage = 0;
+static RTC_DATA_ATTR int g_tlora_boots = 0;
+int  tlora_prev_stage()      { return g_tlora_stage; }
+void tlora_set_stage(int s)  { g_tlora_stage = s; }
+int  tlora_boot_count_inc()  { return ++g_tlora_boots; }
+
 static SPIClass spi;
 RADIO_CLASS radio = new Module(P_LORA_NSS, P_LORA_DIO_1, P_LORA_RESET, P_LORA_BUSY, spi);
 WRAPPER_CLASS radio_driver(radio, board);
@@ -38,6 +46,16 @@ bool radio_init() {
     Serial.println(status);
     return false;
   }
+
+  // MeshCore's CustomLR1121::begin() switches the LR1121 to its internal
+  // DC-DC regulator. That mode needs the Semtech reference-design inductor
+  // on the DCDC pin; if a board omits it (LDO-designed), the radio's core
+  // supply goes unstable under PA load - RX and SPI housekeeping cope, but
+  // TX never completes and the chip loses its packet type (startReceive
+  // then fails -20 / WRONG_MODEM until power cycle). The RadioLib bench
+  // sketches that transmitted fine all evening run in stock LDO mode.
+  // Force LDO back on for this board. (Bisect build v6, 2026-11-28.)
+  radio.setRegulatorLDO();
 
   radio.setCRC(2);
   radio.explicitHeader();

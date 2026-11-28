@@ -119,7 +119,8 @@ A MeshCore variant in the upstream layout (modelled on
 2. Copy `meshcore-variant/lilygo_tlora_dual/` into MeshCore's `variants/`
 3. `pio run -e LilyGO_TLoRa_Dual_repeater`
 4. Flash the merged image (bootloader + partitions + app) at `0x0` with
-   esptool as above, after an `erase-flash`.
+   esptool as above. A full `erase-flash` is only needed when you want a
+   factory-fresh node identity; `write-flash` erases what it writes.
 
 Compiled defaults: MeshCore **USA/Canada preset — 910.525 MHz, BW 62.5,
 SF 7, CR 5**, TX 22 dBm (HP PA forced), boosted RX gain, advert name
@@ -138,6 +139,39 @@ plain LED, which is why toggling the GPIO never lit it. The MeshCore
 variant drives it with the ESP32's built-in `neopixelWrite`:
 **blue blink x3 on boot, breathing white while idle, red while
 transmitting, green flash (300 ms) on packet received.**
+
+## TX fault — root cause (found 2026-11-28)
+
+The MeshCore builds at first could not transmit: a TX started, never
+completed ("outbound packed send timed out"), and the radio then refused
+every `startReceive` with -20 (ERR_WRONG_MODEM) until power-cycled.
+
+**Root cause:** MeshCore's `CustomLR1121::begin()` switches the LR1121 to
+its internal **DC-DC regulator** mode. That mode requires the Semtech
+reference-design inductor on the DCDC pin; this board is LDO-designed and
+does not have it, so the radio's core supply went unstable under PA load —
+light work (RX, SPI housekeeping) coped, but TX never raised TX_DONE and
+the chip lost its packet type (which is what -20 was reporting). The
+RadioLib bench sketches transmitted fine because stock RadioLib stays in
+LDO mode.
+
+**Fix:** in the variant's `target.cpp`, call `radio.setRegulatorLDO()`
+immediately after `radio.begin(...)`. Verified 2026-11-28: adverts clean
+at 2/5/10/15/22 dBm and a two-way direct-message exchange with another
+MeshCore node (SNR 13-14, RSSI -38).
+
+Two red herrings worth recording: (1) an SPI-polling TX_DONE fallback in
+the wrapper did *not* fix it — the radio genuinely never finished a TX;
+(2) powering the board through long thin jumper wires caused a *separate*
+failure (`startTransmit` -705, SPI timeout) that a bench supply cured —
+use short, decent power leads. The board also runs warm: the ESP32 never
+sleeps in MeshCore's loop (~53 C die is normal here), and the board drew
+~313 mA in the wedged error state.
+
+Companion build with the fix (2026-11-28): merged image 1,491,312 bytes,
+SHA256 `3365dbc2b798651fd73e4298f46cede7584e9d57bf46feea7b751228f7da9add`.
+Repeater build with the fix: merged image 1,221,904 bytes, SHA256
+`7568a542ac43b5c3f1c551049877259c0f67fef190d3427f2ddbdf0e50ce98b3`.
 
 ## Open items
 
