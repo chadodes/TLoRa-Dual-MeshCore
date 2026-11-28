@@ -4,6 +4,7 @@
 #include <RadioLib.h>
 #include <helpers/radiolib/RadioLibWrappers.h>
 #include <helpers/radiolib/CustomLR1121Wrapper.h>
+#include "TLoraDualWrapper.h"
 #include <helpers/AutoDiscoverRTCClock.h>
 #include <helpers/SensorManager.h>
 #include "TLoraDualBoard.h"
