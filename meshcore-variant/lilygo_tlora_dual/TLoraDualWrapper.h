@@ -1,6 +1,7 @@
 #pragma once
 
 #include <helpers/radiolib/CustomLR1121Wrapper.h>
+#include "TLoraDualBoard.h"
 
 // LILYGO T-LoRa Dual — companion/repeater radio wrapper.
 //
@@ -51,5 +52,11 @@ public:
   void onSendFinished() override {
     _txPending = false;
     CustomLR1121Wrapper::onSendFinished();
+  }
+
+  int recvRaw(uint8_t* bytes, int sz) override {
+    int len = CustomLR1121Wrapper::recvRaw(bytes, sz);
+    if (len > 0) ((TLoraDualBoard*)_board)->noteRx();   // green LED flash
+    return len;
   }
 };

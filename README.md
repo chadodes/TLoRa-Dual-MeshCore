@@ -131,11 +131,16 @@ First build (2026-11-28): app 1,136,009 bytes (57.8% of the OTA slot),
 merged image 1,208,256 bytes, SHA256
 `007c2fafd37261af34ca73425f17340e6b5ba268da5b7c803939cdd9e1d52f66`.
 
+## Status LED
+
+The "status LED" is a **single WS2812 NeoPixel on GPIO 5** (GRB) — not a
+plain LED, which is why toggling the GPIO never lit it. The MeshCore
+variant drives it with the ESP32's built-in `neopixelWrite`:
+**blue blink x3 on boot, breathing white while idle, red while
+transmitting, green flash (300 ms) on packet received.**
+
 ## Open items
 
-- Status LED (GPIO 5 per docs) never blinked under any test firmware —
-  active-low, wrong pin on this revision, or dead. Cosmetic only; all
-  results were measured over serial.
 - Off-board range test against separate MeshCore nodes (the repeater's
   first advert heard by another node is the end-to-end proof).
 - Radio 2 is unused by the MeshCore port. A dual-radio build (diversity
