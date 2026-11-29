@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>T-LoRa Dual — MeshCore Web Flasher</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 2rem auto; max-width: 44rem; padding: 0 1rem; line-height: 1.5; }
+  h1 { font-size: 1.5rem; }
+  .warn { background: #fff3cd; border: 1px solid #e0c36a; border-radius: 6px; padding: 0.75rem 1rem; }
+  select, button { font-size: 1rem; }
+  esp-web-install-button { display: inline-block; margin-top: 1rem; }
+  ol li { margin-bottom: 0.4rem; }
+  code { background: #eee; padding: 0 0.25rem; border-radius: 3px; }
+</style>
+<script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+</head>
+<body>
+<h1>T-LoRa Dual — MeshCore Web Flasher</h1>
+<p>Flash the <a href="https://github.com/chadodes/lilygo-dual-mesh">MeshCore port for the LilyGO T-LoRa Dual</a> (ESP32-PICO-D4, dual LR1121) straight from your browser — no esptool, no drivers beyond the USB-serial one.</p>
+
+<p class="warn"><strong>Clean install only:</strong> the web flasher writes a full factory image. If you choose “Erase device” (or the flasher can’t detect the current firmware), your node identity, settings and message history on the device are wiped. For a no-erase upgrade that keeps settings, keep using esptool <code>write-flash</code> from the command line instead.</p>
+
+<h2>Before you start</h2>
+<ol>
+  <li>Use <strong>Chrome or Edge on a desktop</strong> (Web Serial doesn’t work in Safari/Firefox mobile, and the page must be HTTPS).</li>
+  <li>Connect the board through its CH343 USB-serial adapter with a data cable. On Windows, install the WCH CH343 driver first if the COM port doesn’t appear.</li>
+  <li><strong>This board has no auto-reset:</strong> hold the <strong>BOOT</strong> button while you power the board up, then release it — the chip must already be in download mode <em>before</em> you click Connect below.</li>
+  <li>Pick the firmware, click <strong>Connect</strong>, and choose the serial port (e.g. COM4).</li>
+  <li>Choose <strong>Install</strong>. When it finishes, <strong>power-cycle the board</strong> — without an auto-reset circuit the new firmware won’t start until you do.</li>
+  <li>Use the flasher’s <strong>Logs &amp; Console</strong> view afterwards to watch it boot at 115200 baud.</li>
+</ol>
+
+<h2>Firmware</h2>
+<label for="fw">Firmware to install:</label>
+<select id="fw">
+  <option value="manifest-meshcore-companion-wifi-v9.json" selected>MeshCore Companion Wi-Fi v9 — the node you use with the MeshCore app (Wi-Fi + dual-radio switching)</option>
+  <option value="manifest-meshcore-repeater-v2.json">MeshCore Repeater v2 — a standalone relay node</option>
+</select>
+
+<br>
+<esp-web-install-button id="installer" manifest="manifest-meshcore-companion-wifi-v9.json"></esp-web-install-button>
+
+<script>
+  document.getElementById('fw').addEventListener('change', function (e) {
+    document.getElementById('installer').setAttribute('manifest', e.target.value);
+  });
+</script>
+</body>
+</html>
