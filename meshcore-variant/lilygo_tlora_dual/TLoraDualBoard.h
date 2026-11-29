@@ -36,6 +36,9 @@ void tlora_set_ble_off(int v);
 #ifdef BLE_PIN_CODE
   #include <BLEDevice.h>
 #endif
+#ifdef ENABLE_WIFI_INTERFACE
+  #include <WiFi.h>
+#endif
 
 class TLoraDualBoard : public ESP32Board {
   // Status LED is a single WS2812 NeoPixel on GPIO 5 (GRB), NOT a plain
@@ -57,6 +60,7 @@ class TLoraDualBoard : public ESP32Board {
   // BLE kill-switch (companion builds only): BOOT button = GPIO 0.
   bool _bleOff = false;
   bool _bleKilled = false;
+  bool _wifiPsOff = false;
   uint32_t _btnDownAt = 0;
   uint8_t _bootR = 0, _bootG = 0, _bootB = 110;   // boot blink colour
 
@@ -110,6 +114,24 @@ public:
                     _prevStage);
     }
     uint32_t now = millis();
+#ifdef ENABLE_WIFI_INTERFACE
+    // Keep the Wi-Fi radio fully awake while associated. The Arduino
+    // default (modem sleep) made the companion-over-Wi-Fi path stall in
+    // bursts (app commands timing out, replies arriving ~30 s late in a
+    // bunch, one AUTH_EXPIRE drop) on Chad's UniFi network: the AP
+    // buffers traffic for the sleeping station and expires it. Mains/
+    // bench powered, so the extra draw is acceptable. Re-applied after
+    // every reconnect.
+    if (WiFi.status() == WL_CONNECTED) {
+      if (!_wifiPsOff) {
+        WiFi.setSleep(false);
+        _wifiPsOff = true;
+        Serial.println("DEBUG: TLora WiFi modem sleep OFF");
+      }
+    } else {
+      _wifiPsOff = false;
+    }
+#endif
 #ifdef BLE_PIN_CODE
     // BLE kill-switch: if the flag is set, tear the BT stack down on the
     // first loop pass (main.cpp begins BLE during setup, before loop()
