@@ -34,7 +34,11 @@ int  tlora_boot_count_inc();
 class TLoraDualBoard : public ESP32Board {
   // Status LED is a single WS2812 NeoPixel on GPIO 5 (GRB), NOT a plain
   // GPIO LED — it only answers the NeoPixel protocol (neopixelWrite).
-  //   boot: blue blink (3x) | idle: breathing white | TX: red | RX: green flash
+  //   boot: blue blink (3x) | TX: red | RX: green flash
+  //   idle: breathing white for the first 3 minutes after boot, then one
+  //         short white blink per minute at the same dim level (Chad's
+  //         spec 2026-11-28: a settled node should go quiet, not breathe
+  //         forever; the per-minute blink is just a heartbeat).
   enum LedMode : uint8_t { LED_BOOT, LED_IDLE, LED_TX, LED_RX };
   LedMode _ledMode = LED_BOOT;
   bool _bootReportPending = true;
@@ -108,11 +112,18 @@ public:
         break;
       case LED_IDLE:
       default: {
-        // breathing white: 3.2 s cycle, brightness 5..45 (gentle on current)
-        float phase = (now % 3200) / 3200.0f;
-        float s = 0.5f - 0.5f * cosf(2.0f * (float)PI * phase);
-        uint8_t v = (uint8_t)(5.0f + 40.0f * s);
-        ledWrite(v, v, v);
+        uint32_t up = now - _ledBootAt;
+        if (up < 180000) {
+          // first 3 minutes: breathing white, 3.2 s cycle, brightness 5..45
+          float phase = (now % 3200) / 3200.0f;
+          float s = 0.5f - 0.5f * cosf(2.0f * (float)PI * phase);
+          uint8_t v = (uint8_t)(5.0f + 40.0f * s);
+          ledWrite(v, v, v);
+        } else {
+          // settled: one 200 ms white blink per minute at the breathing
+          // peak level (40, pre-dimming), dark the rest of the minute
+          if ((up % 60000) < 200) ledWrite(40, 40, 40); else ledWrite(0, 0, 0);
+        }
         break;
       }
     }
