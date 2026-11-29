@@ -61,6 +61,7 @@ class TLoraDualBoard : public ESP32Board {
   bool _bleOff = false;
   bool _bleKilled = false;
   bool _wifiPsOff = false;
+  bool _wifiKilled = false;
   uint32_t _btnDownAt = 0;
   uint8_t _bootR = 0, _bootG = 0, _bootB = 110;   // boot blink colour
 
@@ -132,8 +133,26 @@ public:
     // wifi_set_ps_process <- ppTask; "Should enable WiFi modem sleep
     // when both WiFi and Bluetooth are enabled") and boot-looped the
     // node. With BLE killed via the BOOT toggle, the request is legal.
-    if (WiFi.status() == WL_CONNECTED) {
-      if (!_wifiPsOff && _bleOff && _bleKilled) {
+    // The BOOT toggle selects a TRANSPORT MODE; the two 2.4 GHz radios
+    // (Wi-Fi and Bluetooth share one RF front-end on ESP32) are mutually
+    // exclusive, because every dual-radio coexistence behaviour tonight
+    // traced back to them sharing: the SMP pairing panic, the forced
+    // modem-sleep stalls, the AUTH_EXPIRE drop.
+    //   Wi-Fi mode (_bleOff):     BLE deinitialized (below), Wi-Fi awake.
+    //   Bluetooth mode (!_bleOff): Wi-Fi radio switched fully OFF here,
+    //     on the first loop pass — main.cpp called WiFi.begin() during
+    //     setup, but association takes seconds, so the radio never joins
+    //     the network. main.cpp's reconnect retries then no-op forever:
+    //     WiFiSTAClass::reconnect() returns immediately when the mode
+    //     has no STA bit (verified in the framework source).
+    if (!_bleOff) {
+      if (!_wifiKilled) {
+        _wifiKilled = true;
+        WiFi.mode(WIFI_OFF);
+        Serial.println("DEBUG: TLora WiFi disabled in Bluetooth mode (mutually exclusive transports)");
+      }
+    } else if (WiFi.status() == WL_CONNECTED) {
+      if (!_wifiPsOff && _bleKilled) {
         WiFi.setSleep(false);
         _wifiPsOff = true;
         Serial.println("DEBUG: TLora WiFi modem sleep OFF (BLE off, legal)");
@@ -160,7 +179,7 @@ public:
       if (now - _btnDownAt >= 2000) {
         bool off = !_bleOff;
         tlora_set_ble_off(off ? 1 : 0);
-        Serial.printf("DEBUG: TLora BOOT held: BLE -> %s, rebooting\n", off ? "OFF" : "ON");
+        Serial.printf("DEBUG: TLora BOOT held: transport -> %s, rebooting\n", off ? "WIFI (BLE off)" : "BLUETOOTH (WiFi off)");
         for (int i = 0; i < 2; i++) {
           if (off) ledWriteNow(110, 0, 110); else ledWriteNow(0, 110, 110);
           delay(180);
