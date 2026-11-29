@@ -258,3 +258,15 @@ Repeater build with the fix: merged image 1,221,904 bytes, SHA256
 - [RadioLib](https://github.com/jgromes/RadioLib) by Jan Gromeš — the
   LR1121 driver used for all bench tests.
 - LilyGO for the hardware and published pin documentation.
+
+## Support this project
+
+This is a spare-time hobby project: one board, one bench, and a lot of
+serial logs. If the firmware or the notes here saved you time — or you
+just enjoy seeing oddball hardware get proper mesh support — you can
+sponsor the work:
+
+**[Sponsor @chadodes on GitHub Sponsors](https://github.com/sponsors/chadodes)**
+
+Entirely optional, no strings attached — everything here stays free
+either way. Bench reports from your own board are worth just as much.
