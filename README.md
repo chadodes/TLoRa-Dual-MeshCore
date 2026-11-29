@@ -11,6 +11,9 @@ Everything below was measured on the actual board, not assumed from
 datasheets. A Meshtastic port of the same board lives in the sibling repo
 [tlora-dual-meshtastic](https://github.com/chadodes/tlora-dual-meshtastic).
 
+> **Meshtastic version of this project:**
+> https://github.com/chadodes/tlora-dual-meshtastic
+
 ## The board
 
 | | |
