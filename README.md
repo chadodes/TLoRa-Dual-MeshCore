@@ -4,10 +4,12 @@ Getting real mesh firmware running on the **LILYGO T-LoRa Dual (T-ELRS)** —
 a board built for ExpressLRS drone RC links (Gemini / True Diversity) that
 LilyGO never targeted at Meshtastic or MeshCore.
 
-This repo contains a working **MeshCore repeater port** (Radio 1 only), the
-RadioLib test sketches that proved the hardware out, and the bench notes
-behind every non-obvious setting. Everything below was measured on the
-actual board, not assumed from datasheets.
+This repo contains a working **MeshCore port** — repeater and companion
+(BLE and Wi-Fi) firmware — the RadioLib test sketches that proved the
+hardware out, and the bench notes behind every non-obvious setting.
+Everything below was measured on the actual board, not assumed from
+datasheets. A Meshtastic port of the same board lives in the sibling repo
+[tlora-dual-meshtastic](https://github.com/chadodes/tlora-dual-meshtastic).
 
 ## The board
 
@@ -23,7 +25,9 @@ actual board, not assumed from datasheets.
 
 There is only one microcontroller. The original idea — MeshCore on "half"
 the board and Meshtastic on the other half — is not possible; one firmware
-image drives both radios. This port uses Radio 1 and parks Radio 2.
+image drives both radios. The repeater build uses Radio 1; the Wi-Fi
+companion build drives **both** radios and switches between them by
+command (Radio 1 = indoor antenna, Radio 2 = outdoor antenna).
 
 ### Pin map (from LilyGO docs, bench-verified)
 
@@ -37,7 +41,7 @@ Shared SPI: SCK 25, MOSI 32, MISO 33
 | BUSY | 36 | BUSY | 39 |
 
 AT2401 control: TX1 = GPIO 14, RX1 = GPIO 10, TX2 = GPIO 15, RX2 = GPIO 9.
-Status LED = GPIO 5 per docs (see open items — it has never blinked for us).
+Status LED = a WS2812 NeoPixel on GPIO 5 (see "Status LED" below).
 
 ## The one critical hardware finding
 
@@ -109,6 +113,11 @@ Stage 1 of the port — each sketch has full instructions in its header.
 3. **TLoRaDual_SwitchSweep** — sweeps all 16 AT2401 control-state
    combinations. Flat result; eliminated the switch as the cause.
 4. **TLoRaDual_PowerAB** — LP vs HP PA A/B test. Found the fault above.
+5. **TLoRaDual_Radio2_HP_Test** — Radio 2 at HP power with its RX switch
+   line (GPIO 9, a flash pin) left completely undriven. Passed: every
+   completed exchange succeeded in both directions, and Radio 2's
+   receive direction was the stronger of the two. This was the gating
+   test for the dual-radio companion build.
 
 ## MeshCore variant (`meshcore-variant/lilygo_tlora_dual/`)
 
@@ -125,8 +134,10 @@ A MeshCore variant in the upstream layout (modelled on
 Compiled defaults: MeshCore **USA/Canada preset — 910.525 MHz, BW 62.5,
 SF 7, CR 5**, TX 22 dBm (HP PA forced), boosted RX gain, advert name
 "TLoRa Dual Repeater", admin password `password` (change it after first
-boot). Radio 2 is deselected and held in reset in `radio_init()`; its RX
-switch line (GPIO 9) is a flash pin on the PICO-D4 and is never driven.
+boot). The repeater listens on Radio 1; Radio 2 is initialised in
+`radio_init()` and parked in standby (the companion build is the one
+that switches between them). Radio 2's RX switch line (GPIO 9) is a
+flash pin on the PICO-D4 and is never driven.
 
 ### A note on the default admin password
 
@@ -154,13 +165,42 @@ First build (2026-11-28): app 1,136,009 bytes (57.8% of the OTA slot),
 merged image 1,208,256 bytes, SHA256
 `007c2fafd37261af34ca73425f17340e6b5ba268da5b7c803939cdd9e1d52f66`.
 
+The variant defines three environments: `LilyGO_TLoRa_Dual_repeater`,
+`LilyGO_TLoRa_Dual_companion_radio_ble`, and
+`LilyGO_TLoRa_Dual_companion_radio_wifi`.
+
+### Current builds (2026-11-28)
+
+- **Repeater v2** — LDO fix + wrapper + LED behaviour. Merged image
+  1,221,904 bytes, SHA256 `7568a542…e50ce98b3`. Built, not yet flashed.
+- **Companion (BLE)** — known-good with the LDO fix; BLE name
+  `MeshCore-TLoRa Dual`, PIN 123456.
+- **Companion (Wi-Fi) v9 — current.** Upstream MeshCore has Wi-Fi only
+  in the companion firmware (TCP port 5000); credentials are runtime-set
+  only (`set wifi.ssid` / `set wifi.pwd`, then reboot) — never baked
+  into the image. Getting here took several iterations, all documented
+  in the variant source: BLE starves Wi-Fi of heap unless the contact /
+  queue limits are trimmed; a BOOT-button 2-second hold toggles between
+  Bluetooth and Wi-Fi transports (persisted in NVS — the two 2.4 GHz
+  radios are mutually exclusive, and Wi-Fi modem sleep must stay on
+  while Bluetooth is up or the Wi-Fi driver aborts); and v9 adds
+  **dual-radio antenna switching** — both LR1121s initialised
+  identically (LDO fix on both), switch with `radio 1` / `radio 2`,
+  query with `get radio`, selection persisted in NVS. Merged image
+  1,920,176 bytes, SHA256 `60f36573…3cc9b`. Awaiting flash and an A/B
+  range test (indoor vs outdoor antenna) against another MeshCore node.
+
 ## Status LED
 
 The "status LED" is a **single WS2812 NeoPixel on GPIO 5** (GRB) — not a
 plain LED, which is why toggling the GPIO never lit it. The MeshCore
 variant drives it with the ESP32's built-in `neopixelWrite`:
-**blue blink x3 on boot, breathing white while idle, red while
-transmitting, green flash (300 ms) on packet received.**
+**blue blink x3 on boot (magenta if Bluetooth is off), breathing white
+while idle for the first 3 minutes, then one dim 200 ms blink per
+minute, red while transmitting, green flash (300 ms) on packet
+received.** On Radio 2 the idle blink is amber instead of white.
+Transport switches blink magenta x2 (Wi-Fi) or cyan x2 (Bluetooth);
+radio switches blink white x2 (Radio 1) or amber x2 (Radio 2).
 
 ## TX fault — root cause (found 2026-11-28)
 
@@ -197,12 +237,16 @@ Repeater build with the fix: merged image 1,221,904 bytes, SHA256
 
 ## Open items
 
-- Off-board range test against separate MeshCore nodes (the repeater's
-  first advert heard by another node is the end-to-end proof).
-- Radio 2 is unused by the MeshCore port. A dual-radio build (diversity
-  RX, or 915 MHz + 2.4 GHz crossband) is unexplored territory.
-- A Meshtastic variant would need the same HP-PA forcing; Meshtastic's
-  LR1121 driver handles PA selection differently and is untested here.
+- Flash the Wi-Fi companion v9 and A/B it at range against another
+  MeshCore node (indoor vs outdoor antenna, compare SNR/RSSI).
+- Flash repeater v2 and hear its first advert from a separate node —
+  the end-to-end proof for the repeater build.
+- Re-run the Radio 2 HP test on a bench supply for a clean 20-round
+  summary (both earlier runs ended early on brownout resets from thin
+  power leads — a supply problem, not a radio fault).
+- The Meshtastic port exists in the sibling repo
+  [tlora-dual-meshtastic](https://github.com/chadodes/tlora-dual-meshtastic);
+  its stage 2 (boot-time radio select) is planned there.
 
 ## Credits
 
