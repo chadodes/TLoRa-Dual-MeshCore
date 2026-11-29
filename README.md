@@ -128,6 +128,28 @@ SF 7, CR 5**, TX 22 dBm (HP PA forced), boosted RX gain, advert name
 boot). Radio 2 is deselected and held in reset in `radio_init()`; its RX
 switch line (GPIO 9) is a flash pin on the PICO-D4 and is never driven.
 
+### A note on the default admin password
+
+This build keeps MeshCore's stock repeater admin password, `password`
+(the `ADMIN_PASSWORD` flag in `platformio.ini`, which seeds the node on
+first init). That is a deliberate choice, with the reasoning recorded
+here for anyone deploying this variant:
+
+- **What it gates:** remote administration of the repeater only —
+  logging in over the mesh (or the serial CLI) to change settings
+  (frequency, TX power, node name, …) or reboot it. The node holds no
+  data and has no LAN or Wi-Fi connection, so there is nothing to
+  pivot into; the worst case is someone retuning or disabling the
+  node.
+- **Reachability:** an attacker has to be within LoRa range, directly
+  or routed through the local mesh. On a quiet mesh the practical
+  risk is minimal; in a busy mesh area, a known default is an open
+  invitation to tamper.
+- **To change it:** from the serial CLI (115200 baud) or a logged-in
+  admin session, run `password <new-password>`. On an
+  already-initialised node use the command — the build flag only
+  seeds a fresh node.
+
 First build (2026-11-28): app 1,136,009 bytes (57.8% of the OTA slot),
 merged image 1,208,256 bytes, SHA256
 `007c2fafd37261af34ca73425f17340e6b5ba268da5b7c803939cdd9e1d52f66`.
