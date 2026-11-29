@@ -96,6 +96,8 @@ public:
     _bleOff = tlora_ble_off() != 0;
     pinMode(0, INPUT_PULLUP);        // BOOT button (GPIO 0): BLE kill-switch
     if (_bleOff) { _bootR = 110; _bootG = 0; _bootB = 110; }  // magenta = BLE off
+#else
+    _bleOff = true; _bleKilled = true;   // no BLE compiled: BT is gone by definition
 #endif
     ledWriteNow(_bootR, _bootG, _bootB);   // blue (BLE on) / magenta (BLE off)
     tlora_set_stage(2);
@@ -122,11 +124,19 @@ public:
     // buffers traffic for the sleeping station and expires it. Mains/
     // bench powered, so the extra draw is acceptable. Re-applied after
     // every reconnect.
+    //
+    // HARD GATE — only when Bluetooth is fully OFF (_bleOff && _bleKilled):
+    // Wi-Fi/BT coexistence REQUIRES modem sleep while BT is enabled, and
+    // the request is fatal, not merely refused: in v5 the ungated call
+    // aborted inside the Wi-Fi driver task itself (pm_set_sleep_type <-
+    // wifi_set_ps_process <- ppTask; "Should enable WiFi modem sleep
+    // when both WiFi and Bluetooth are enabled") and boot-looped the
+    // node. With BLE killed via the BOOT toggle, the request is legal.
     if (WiFi.status() == WL_CONNECTED) {
-      if (!_wifiPsOff) {
+      if (!_wifiPsOff && _bleOff && _bleKilled) {
         WiFi.setSleep(false);
         _wifiPsOff = true;
-        Serial.println("DEBUG: TLora WiFi modem sleep OFF");
+        Serial.println("DEBUG: TLora WiFi modem sleep OFF (BLE off, legal)");
       }
     } else {
       _wifiPsOff = false;

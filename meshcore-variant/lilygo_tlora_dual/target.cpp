@@ -19,7 +19,7 @@ int  tlora_boot_count_inc()  { return ++g_tlora_boots; }
 #include <Preferences.h>
 int  tlora_ble_off() {
   Preferences p;
-  p.begin("tlora", true);
+  p.begin("tlora", false);   // read-write: creates the namespace, avoiding a NOT_FOUND error line on first boot
   int v = p.getInt("ble_off", 0);
   p.end();
   return v;
