@@ -11,6 +11,14 @@ int  tlora_prev_stage()      { return g_tlora_stage; }
 void tlora_set_stage(int s)  { g_tlora_stage = s; }
 int  tlora_boot_count_inc()  { return ++g_tlora_boots; }
 
+// BLE kill-switch state (BOOT-button toggle in TLoraDualBoard): RTC-backed
+// so it survives the warm reboot the toggle performs, but clears on a full
+// power loss — BLE always comes back after an unplug, so the node can
+// never be locked out of its recovery path.
+static RTC_DATA_ATTR int g_tlora_ble_off = 0;
+int  tlora_ble_off()            { return g_tlora_ble_off; }
+void tlora_set_ble_off(int v)   { g_tlora_ble_off = v; }
+
 static SPIClass spi;
 RADIO_CLASS radio = new Module(P_LORA_NSS, P_LORA_DIO_1, P_LORA_RESET, P_LORA_BUSY, spi);
 WRAPPER_CLASS radio_driver(radio, board);

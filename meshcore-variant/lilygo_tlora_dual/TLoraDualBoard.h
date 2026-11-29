@@ -30,6 +30,12 @@
 int  tlora_prev_stage();
 void tlora_set_stage(int stage);
 int  tlora_boot_count_inc();
+int  tlora_ble_off();
+void tlora_set_ble_off(int v);
+
+#ifdef BLE_PIN_CODE
+  #include <BLEDevice.h>
+#endif
 
 class TLoraDualBoard : public ESP32Board {
   // Status LED is a single WS2812 NeoPixel on GPIO 5 (GRB), NOT a plain
@@ -48,6 +54,11 @@ class TLoraDualBoard : public ESP32Board {
   uint32_t _ledRxUntil = 0;
   uint32_t _ledLastTick = 0;
   int32_t _ledLastVal = -1;
+  // BLE kill-switch (companion builds only): BOOT button = GPIO 0.
+  bool _bleOff = false;
+  bool _bleKilled = false;
+  uint32_t _btnDownAt = 0;
+  uint8_t _bootR = 0, _bootG = 0, _bootB = 110;   // boot blink colour
 
   // Global LED brightness scale (percent) - the bare NeoPixel is harsh.
   static const int LED_BRIGHTNESS_PCT = 15;
@@ -77,7 +88,12 @@ public:
     digitalWrite(P_FEM1_RX, HIGH);   // resting state = receive
     _ledBootAt = millis();
     _ledMode = LED_BOOT;
-    ledWriteNow(0, 0, 110);          // blue: first boot blink
+#ifdef BLE_PIN_CODE
+    _bleOff = tlora_ble_off() != 0;
+    pinMode(0, INPUT_PULLUP);        // BOOT button (GPIO 0): BLE kill-switch
+    if (_bleOff) { _bootR = 110; _bootG = 0; _bootB = 110; }  // magenta = BLE off
+#endif
+    ledWriteNow(_bootR, _bootG, _bootB);   // blue (BLE on) / magenta (BLE off)
     tlora_set_stage(2);
   }
 
@@ -94,13 +110,45 @@ public:
                     _prevStage);
     }
     uint32_t now = millis();
+#ifdef BLE_PIN_CODE
+    // BLE kill-switch: if the flag is set, tear the BT stack down on the
+    // first loop pass (main.cpp begins BLE during setup, before loop()
+    // runs; this lands within milliseconds, before anything can pair).
+    // Removes the Bluedroid SMP pairing-crash class entirely and frees
+    // its heap for the rest of the run.
+    if (_bleOff && !_bleKilled) {
+      _bleKilled = true;
+      BLEDevice::deinit(true);
+      Serial.println("DEBUG: TLora BLE killed by kill-switch (BOOT toggle or power state)");
+    }
+    // BOOT button: a 2-second hold toggles BLE and reboots into the new
+    // state. Feedback: magenta flashes = BLE going off, cyan = coming on.
+    if (digitalRead(0) == LOW) {
+      if (_btnDownAt == 0) _btnDownAt = now;
+      if (now - _btnDownAt >= 2000) {
+        bool off = !_bleOff;
+        tlora_set_ble_off(off ? 1 : 0);
+        Serial.printf("DEBUG: TLora BOOT held: BLE -> %s, rebooting\n", off ? "OFF" : "ON");
+        for (int i = 0; i < 2; i++) {
+          if (off) ledWriteNow(110, 0, 110); else ledWriteNow(0, 110, 110);
+          delay(180);
+          ledWriteNow(0, 0, 0);
+          delay(120);
+        }
+        delay(100);
+        esp_restart();
+      }
+    } else {
+      _btnDownAt = 0;
+    }
+#endif
     if (now - _ledLastTick < 25) return;   // cap LED updates at ~40 fps
     _ledLastTick = now;
     switch (_ledMode) {
       case LED_BOOT: {
         uint32_t el = now - _ledBootAt;
         if (el >= 1500) { _ledMode = LED_IDLE; break; }
-        if (((el / 250) % 2) == 0) ledWrite(0, 0, 110); else ledWrite(0, 0, 0);
+        if (((el / 250) % 2) == 0) ledWrite(_bootR, _bootG, _bootB); else ledWrite(0, 0, 0);
         break;
       }
       case LED_TX:
