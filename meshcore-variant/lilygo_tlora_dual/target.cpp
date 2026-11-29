@@ -31,9 +31,34 @@ void tlora_set_ble_off(int v) {
   p.end();
 }
 
+// Active-radio selection (dual-radio build): also NVS-persisted, so the
+// chosen antenna (e.g. outdoor) survives reboots and power cycles.
+int  tlora_active_radio() {
+  Preferences p;
+  p.begin("tlora", false);
+  int v = p.getInt("radio", 1);
+  p.end();
+  return v == 2 ? 2 : 1;
+}
+void tlora_set_active_radio(int v) {
+  Preferences p;
+  p.begin("tlora", false);
+  p.putInt("radio", v == 2 ? 2 : 1);
+  p.end();
+}
+
 static SPIClass spi;
 RADIO_CLASS radio = new Module(P_LORA_NSS, P_LORA_DIO_1, P_LORA_RESET, P_LORA_BUSY, spi);
-WRAPPER_CLASS radio_driver(radio, board);
+RADIO_CLASS radio2 = new Module(P_LORA2_NSS, P_LORA2_DIO_1, P_LORA2_RESET, P_LORA2_BUSY, spi);
+WRAPPER_CLASS radio_driver(radio, radio2, board);
+
+// Switch the live radio (called from TLoraDualBoard::handleCommand).
+// 0 = switched and persisted, 1 = refused (transmission in flight).
+int tlora_switch_radio(int n) {
+  if (!radio_driver.useRadio(n)) return 1;
+  tlora_set_active_radio(n);
+  return 0;
+}
 
 ESP32RTCClock fallback_clock;
 AutoDiscoverRTCClock rtc_clock(fallback_clock);
@@ -47,16 +72,12 @@ bool radio_init() {
   fallback_clock.begin();
   rtc_clock.begin(Wire);
 
-  // Radio 2 shares the SPI bus and is NOT used by this variant:
-  // deselect it (CS high) and hold it in reset so it stays silent.
-  pinMode(P_LORA2_NSS, OUTPUT);
-  digitalWrite(P_LORA2_NSS, HIGH);
-  pinMode(P_LORA2_RESET, OUTPUT);
-  digitalWrite(P_LORA2_RESET, LOW);
+  // Radio 2 shares the SPI bus. Its AT2401 TX line starts parked LOW;
+  // the RX switch line is GPIO 9, a flash pin on the ESP32-PICO-D4, and
+  // is deliberately never driven (the gating bench test proved Radio 2
+  // receives at full strength with it floating).
   pinMode(P_FEM2_TX, OUTPUT);
   digitalWrite(P_FEM2_TX, LOW);
-  // NOTE: radio 2's RX switch line is GPIO 9, a flash pin on the
-  // ESP32-PICO-D4. It is deliberately never driven; radio 2 is in reset.
 
   spi.begin(P_LORA_SCLK, P_LORA_MISO, P_LORA_MOSI);
   int status = radio.begin(LORA_FREQ, LORA_BW, LORA_SF, LORA_CR, RADIOLIB_LR11X0_LORA_SYNC_WORD_PRIVATE,
@@ -84,6 +105,33 @@ bool radio_init() {
 #ifdef RX_BOOSTED_GAIN
   radio.setRxBoostedGainMode(RX_BOOSTED_GAIN);
 #endif
+
+  // Radio 2: identical configuration (same mesh, second antenna path),
+  // including the LDO fix — the DC-DC trap applies to its LR1121 too.
+  int status2 = radio2.begin(LORA_FREQ, LORA_BW, LORA_SF, LORA_CR, RADIOLIB_LR11X0_LORA_SYNC_WORD_PRIVATE,
+                             LORA_TX_POWER, 16, LR11X0_DIO3_TCXO_VOLTAGE);
+  if (status2 != RADIOLIB_ERR_NONE) {
+    Serial.print("ERROR: radio2 init failed: ");
+    Serial.println(status2);
+    return false;
+  }
+  radio2.setRegulatorLDO();
+  radio2.setCRC(2);
+  radio2.explicitHeader();
+#ifdef RX_BOOSTED_GAIN
+  radio2.setRxBoostedGainMode(RX_BOOSTED_GAIN);
+#endif
+
+  // Park the radio that is NOT selected; point the wrapper at the
+  // selected one before the mesh begins (NVS-persisted selection).
+  int active = tlora_active_radio();
+  if (active == 2) {
+    radio.standby();
+    radio_driver.bootSelect(2);
+  } else {
+    radio2.standby();
+  }
+  Serial.printf("DEBUG: TLora radios ready, radio %d selected\n", active);
 
   return true;
 }

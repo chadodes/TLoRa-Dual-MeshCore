@@ -5,20 +5,29 @@
 #include <esp_system.h>
 #include <helpers/ESP32Board.h>
 
-// LILYGO T-LoRa Dual (T-ELRS) — custom MeshCore port, Radio 1 only.
+// LILYGO T-LoRa Dual (T-ELRS) — custom MeshCore port, dual radio.
 //
-// The board's AT2401 front-end switch for radio 1 is driven from ESP32 GPIOs
-// (not from radio DIO pins), so it is switched here in the board hooks that
-// MeshCore already calls around every transmission:
-//   resting / receiving:  RX1 (GPIO 10) HIGH, TX1 (GPIO 14) LOW
-//   transmitting:         TX1 (GPIO 14) HIGH, RX1 (GPIO 10) LOW
+// The board's AT2401 front-end switches are driven from ESP32 GPIOs
+// (not from radio DIO pins), so they are switched here in the board hooks
+// that MeshCore already calls around every transmission:
+//   radio 1:  resting RX1 (GPIO 10) HIGH / TX1 (GPIO 14) LOW;
+//             transmitting TX1 HIGH / RX1 LOW
+//   radio 2:  TX2 (GPIO 15) HIGH only while transmitting. Its RX line is
+//             GPIO 9 — an ESP32-PICO-D4 flash pin — and is NEVER driven;
+//             the gating bench test (2026-11-28) proved Radio 2 receives
+//             at full strength with that line floating.
 // These are the states proven on the bench 2026-11-28 with the high-power PA
 // forced (HP 22 dBm -> RSSI -43 dBm / SNR +12 across the bench loopback).
+// The active radio is chosen with the `radio 1` / `radio 2` CLI commands
+// (see handleCommand below) and persists in NVS across reboots.
 #ifndef P_FEM1_TX
   #define P_FEM1_TX 14
 #endif
 #ifndef P_FEM1_RX
   #define P_FEM1_RX 10
+#endif
+#ifndef P_FEM2_TX
+  #define P_FEM2_TX 15
 #endif
 #ifndef P_STATUS_LED
   #define P_STATUS_LED 5
@@ -32,6 +41,8 @@ void tlora_set_stage(int stage);
 int  tlora_boot_count_inc();
 int  tlora_ble_off();
 void tlora_set_ble_off(int v);
+int  tlora_active_radio();          // NVS-persisted selection, 1 or 2
+int  tlora_switch_radio(int n);     // 0 = switched, 1 = busy (TX in flight)
 
 #ifdef BLE_PIN_CODE
   #include <BLEDevice.h>
@@ -62,6 +73,7 @@ class TLoraDualBoard : public ESP32Board {
   bool _bleKilled = false;
   bool _wifiPsOff = false;
   bool _wifiKilled = false;
+  int _activeRadio = 1;
   uint32_t _btnDownAt = 0;
   uint8_t _bootR = 0, _bootG = 0, _bootB = 110;   // boot blink colour
 
@@ -87,10 +99,14 @@ public:
     _bootCount = tlora_boot_count_inc();
     tlora_set_stage(1);
     ESP32Board::begin();
+    _activeRadio = tlora_active_radio();
     pinMode(P_FEM1_TX, OUTPUT);
     pinMode(P_FEM1_RX, OUTPUT);
+    pinMode(P_FEM2_TX, OUTPUT);
     digitalWrite(P_FEM1_TX, LOW);
-    digitalWrite(P_FEM1_RX, HIGH);   // resting state = receive
+    digitalWrite(P_FEM2_TX, LOW);
+    // resting state = receive, on whichever radio is selected
+    digitalWrite(P_FEM1_RX, _activeRadio == 1 ? HIGH : LOW);
     _ledBootAt = millis();
     _ledMode = LED_BOOT;
 #ifdef BLE_PIN_CODE
@@ -219,9 +235,13 @@ public:
           uint8_t v = (uint8_t)(5.0f + 40.0f * s);
           ledWrite(v, v, v);
         } else {
-          // settled: one 200 ms white blink per minute at the breathing
-          // peak level (40, pre-dimming), dark the rest of the minute
-          if ((up % 60000) < 200) ledWrite(40, 40, 40); else ledWrite(0, 0, 0);
+          // settled: one 200 ms blink per minute at the breathing peak
+          // level (40, pre-dimming), dark the rest of the minute. White
+          // on radio 1, amber on radio 2 — a glance tells you which
+          // antenna is live.
+          if ((up % 60000) < 200) {
+            if (_activeRadio == 2) ledWrite(40, 24, 0); else ledWrite(40, 40, 40);
+          } else ledWrite(0, 0, 0);
         }
         break;
       }
@@ -238,17 +258,66 @@ public:
 
   void onBeforeTransmit() override {
     tlora_set_stage(3);
-    digitalWrite(P_FEM1_RX, LOW);
-    digitalWrite(P_FEM1_TX, HIGH);
+    if (_activeRadio == 2) {
+      digitalWrite(P_FEM2_TX, HIGH);   // RX2 line (GPIO 9) never driven
+    } else {
+      digitalWrite(P_FEM1_RX, LOW);
+      digitalWrite(P_FEM1_TX, HIGH);
+    }
     _ledMode = LED_TX;
     ledWriteNow(130, 0, 0);
   }
 
   void onAfterTransmit() override {
     tlora_set_stage(4);
-    digitalWrite(P_FEM1_TX, LOW);
-    digitalWrite(P_FEM1_RX, HIGH);
+    if (_activeRadio == 2) {
+      digitalWrite(P_FEM2_TX, LOW);
+    } else {
+      digitalWrite(P_FEM1_TX, LOW);
+      digitalWrite(P_FEM1_RX, HIGH);
+    }
     if (_ledMode == LED_TX) _ledMode = LED_IDLE;
+  }
+
+  // Variant CLI hook — MeshCore calls this BEFORE its built-in commands,
+  // from the companion app's command console, the serial CLI, and
+  // mesh-received command data alike.
+  //   radio 1 | radio 2   switch the live radio (indoor/outdoor antenna)
+  //   get radio | radio   report which radio is active
+  bool handleCommand(const char* command, uint32_t sender_timestamp, char* reply) override {
+    (void)sender_timestamp;
+    if (strcmp(command, "get radio") == 0 || strcmp(command, "radio") == 0) {
+      sprintf(reply, "> radio %d active", _activeRadio);
+      return true;
+    }
+    if (strcmp(command, "radio 1") == 0 || strcmp(command, "radio 2") == 0) {
+      int n = command[6] - '0';
+      if (n == _activeRadio) {
+        sprintf(reply, "> radio %d already active", n);
+        return true;
+      }
+      if (tlora_switch_radio(n) != 0) {
+        strcpy(reply, "Error, radio busy (TX in progress) - try again");
+        return true;
+      }
+      _activeRadio = n;
+      // FEM resting state follows the newly selected radio.
+      digitalWrite(P_FEM1_TX, LOW);
+      digitalWrite(P_FEM2_TX, LOW);
+      digitalWrite(P_FEM1_RX, n == 1 ? HIGH : LOW);
+      // LED feedback: two blinks — white = radio 1, amber = radio 2.
+      for (int i = 0; i < 2; i++) {
+        if (n == 2) ledWriteNow(120, 70, 0); else ledWriteNow(90, 90, 90);
+        delay(160);
+        ledWriteNow(0, 0, 0);
+        delay(110);
+      }
+      _ledMode = LED_IDLE;
+      Serial.printf("DEBUG: TLora radio switch -> radio %d active\n", n);
+      sprintf(reply, "> radio %d active", n);
+      return true;
+    }
+    return false;
   }
 
   const char* getManufacturerName() const override {
