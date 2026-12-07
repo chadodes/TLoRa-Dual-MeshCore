@@ -7,6 +7,6 @@
 // build_src_filter), so the stock MeshCore builds never carry it.
 // meshtoyWebBegin() references meshtoyMarker() so the linker keeps it.
 extern const char kMeshToyMarker[] __attribute__((used)) =
-    "meshtoy:meshcore-companion rev:0.1.4";
+    "meshtoy:meshcore-companion rev:0.1.5";
 
 const char *meshtoyMarker() { return kMeshToyMarker; }

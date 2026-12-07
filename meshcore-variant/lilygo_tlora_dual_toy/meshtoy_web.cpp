@@ -38,7 +38,7 @@
 
 #include "meshtoy_web.h"
 
-#define FW_REV "0.1.4"
+#define FW_REV "0.1.5"
 
 const char *meshtoyMarker();  // meshtoy_marker.cpp - keeps the marker linked
 
@@ -291,7 +291,7 @@ void meshtoyEscrowMirror(const char *ssid, const char *pass)
   if (curS != ssid || curP != (pass ? pass : "")) {
     p.putString("wssid", ssid);
     p.putString("wpass", pass ? pass : "");
-    Serial.println("MeshToy companion: mirrored WiFi credentials into the meshtoy escrow");
+    Serial.println("MeshToy companion: WiFi creds mirrored to escrow");
   }
   p.end();
 }
@@ -424,7 +424,7 @@ static void handleSwitch()
     return;
   }
   webServer.send(400, "application/json",
-                 "{\"error\":\"no toy firmware in the other slot or the on-board store\"}");
+                 "{\"error\":\"no toy firmware in the other slot\"}");
 }
 
 // ---- catalog parsing (from the stations) ----------------------------------
@@ -913,7 +913,7 @@ static String flashPageHead()
       ".w{max-width:640px;margin:0 auto;padding:18px 14px}"
       ".c{background:#101A30;border:1px solid #24457F;border-radius:14px;padding:14px 16px}"
       "p{color:#8FA3C8;line-height:1.55}"
-      ".btn{background:#A9D92B;color:#0A1120;border:0;font-weight:800;padding:8px 16px;border-radius:8px;cursor:pointer}"
+      ".btn{background:#A9D92B;color:#0A1120;border:0;font-weight:800;padding:8px 16px;border-radius:8px}"
       "a{color:#2BB7C6}</style></head><body><div class=\"w\">");
 }
 
@@ -926,9 +926,9 @@ static void handleFlashPage()
   h += "<section class=\"c\"><h2 style=\"margin-top:0\">Manual flash (back door)</h2>"
        "<p>Writes the file <b>directly into the idle app slot (" +
        slot + ", " + kb +
-       " KB)</b>, bypassing the marketplace: no marker or profile checks - "
-       "only a valid ESP32 image structure that fits. The running firmware "
-       "is untouched; boot the new image with Switch on the "
+       " KB)</b> - a back door past the marketplace: no marker checks, "
+       "only a valid image that fits. Running firmware untouched; boot "
+       "it with Switch on the "
        "<a href=\"/\">main page</a>.</p>"
        "<form method=\"POST\" action=\"/flash-upload\" enctype=\"multipart/form-data\">"
        "<p><input type=\"file\" name=\"firmware\" accept=\".bin\"></p>"
@@ -945,7 +945,7 @@ static void handleFlashUploadDone()
   if (gUpOk) {
     h += "<section class=\"c\"><h2 style=\"margin-top:0\">Written to " + slot +
          "</h2><p>" + String(gUpReceived) +
-         " bytes written to the idle slot and structure-checked. Boot it with "
+         " bytes written and structure-checked. Boot it with "
          "Switch on the <a href=\"/\">main page</a>.</p></section>";
   } else {
     h += "<section class=\"c\"><h2 style=\"margin-top:0\">Flash failed</h2><p>" +
@@ -1006,7 +1006,7 @@ static void handleJson()
 
 // ---- the page ----------------------------------------------------------------
 static const char kPage[] PROGMEM = R"PAGE(<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8">
+<html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MeshCore Companion</title>
 <style>
@@ -1016,8 +1016,9 @@ body{margin:0;font-family:system-ui,sans-serif;background:var(--bg);color:var(--
 .wrap{max-width:860px;margin:0 auto;padding:18px 14px 40px}
 header{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 h1{font-size:1.35rem;margin:0}
-.badge{border:1px solid var(--lime);color:var(--lime);border-radius:999px;padding:2px 10px;font-size:.72rem;font-weight:700}
-.pill{border:1px solid var(--lime);color:var(--lime);border-radius:999px;padding:2px 10px;font-size:.78rem}
+.badge,.pill{border:1px solid var(--lime);color:var(--lime);border-radius:999px;padding:2px 10px}
+.badge{font-size:.72rem;font-weight:700}
+.pill{font-size:.78rem}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-top:14px}
 .card h2{margin:0 0 8px;font-size:1.05rem}
 .ex{color:var(--mut);font-size:.86rem;line-height:1.5}
@@ -1039,16 +1040,15 @@ a{color:var(--cyan)}
 <h2>Firmware switch</h2>
 <p class="ex" id="swinfo">&mdash;</p>
 <div class="row"><button id="swbtn" class="btn">Switch</button><span id="swmsg" class="ex"></span></div>
-<p class="ex">Switching boots the firmware in the other app slot. Fully
-offline - the other firmware stays one switch away. No lock in v1; this
-page is open to the LAN.</p>
+<p class="ex">Switching boots the firmware in the other app slot, fully
+offline. No lock in v1; this page is open to the LAN.</p>
 </section>
 
 <section class="card" id="escard" style="display:none">
 <h2>WiFi credentials needed</h2>
-<p class="ex">The firmware you switch to may have no WiFi credentials, and
-the shared escrow is empty. Enter the network to join - it adopts these
-from the escrow (NVS) on first boot.</p>
+<p class="ex">The firmware you switch to may have no WiFi credentials of
+its own. Enter the network - it adopts these from the shared escrow
+on first boot.</p>
 <div class="row"><input id="esid" type="text" placeholder="WiFi SSID" autocomplete="off">
 <input id="espw" type="password" placeholder="WiFi password"></div>
 <div class="row" style="margin-top:10px"><button id="essave" class="btn">Save &amp; continue</button>
@@ -1075,8 +1075,8 @@ $("revV").textContent=j.rev;
 window.gEscrow=j.escrow; window.gOwnRev=j.rev;
 $("stLine").textContent="rev "+j.rev+" \u00B7 up "+j.uptime+" \u00B7 "+(j.wifi.ip?("WiFi "+j.wifi.ip+" \u00B7 "+j.wifi.rssi+" dBm"):"WiFi \u2014")+" \u00B7 heap "+Math.round(j.freeHeap/1024)+" KB";
 var p=j.partner, t="";
-if(p.slotPartner) t="Other slot: a MeshToys firmware (rev "+(p.slotRev||"?")+"). Switch boots it.";
-else if(p.slotValid) t="Other slot: a firmware with no MeshToys marker. Switch boots it.";
+if(p.slotPartner) t="Other slot: MeshToys firmware rev "+(p.slotRev||"?")+". Switch boots it.";
+else if(p.slotValid) t="Other slot: unmarked firmware. Switch boots it.";
 else t="Nothing to switch to yet - download a toy below.";
 $("swinfo").textContent=t;
 }).catch(function(){});
@@ -1113,7 +1113,7 @@ else if(n>=12){clearInterval(iv);$("swmsg").textContent="Switch did not take. Tr
 });
 }
 $("swbtn").onclick=function(){
-if(!confirm("Switch firmware now? The device reboots into the other firmware.")) return;
+if(!confirm("Switch firmware now? The device reboots into it.")) return;
 withEscrow(doSwitch);
 };
 let mpTimer=null;
@@ -1124,7 +1124,7 @@ function renderToys(j){
 const info=$("mpinfo"), box=$("mptoys"); if(!info||!box) return;
 if(j.error) info.textContent="Catalog: "+j.error;
 else if(j.fetched) info.textContent="Catalog from the MeshToys repo"+(j.updated?(" (updated "+j.updated+")"):"")+".";
-else info.textContent="No catalog cached yet - tap Refresh catalog (needs internet).";
+else info.textContent="No catalog cached yet - tap Refresh catalog.";
 const dl=j.download||{state:"idle"};
 const busy=(dl.state==="start"||dl.state==="stream");
 const own=(j.toys||[]).filter(function(t){return t.status==="running"})[0];
@@ -1133,7 +1133,7 @@ if(own){
 ol.textContent="Currently running "+own.name+" v"+(window.gOwnRev||own.version)+(own.update?(" \u2014 update available (v"+own.version+")"):" \u2014 up to date");
 ob.style.display=own.update?"":"none"; ob.disabled=busy;
 ob.textContent="Update to v"+own.version;
-ob.onclick=function(){ if(!confirm("Download and install v"+own.version+", then reboot into it?")) return; withEscrow(function(){ gAutoSwitch=true; dlToy(own.id); }); };
+ob.onclick=function(){ if(!confirm("Download v"+own.version+", then reboot into it?")) return; withEscrow(function(){ gAutoSwitch=true; dlToy(own.id); }); };
 }
 box.innerHTML="";
 (j.toys||[]).forEach(function(t){
@@ -1151,16 +1151,17 @@ const b=document.createElement("button"); b.className="btn"; b.textContent=(t.st
 b.disabled=busy;
 b.onclick=function(){ dlToy(t.id); };
 d.appendChild(b);
+if(t.status==="installed"){const lb=document.createElement("button");lb.className="btn";lb.textContent="Launch";lb.style.marginLeft="8px";lb.disabled=busy;lb.onclick=function(){if(confirm("Launch "+t.name+" v"+t.installedRev+"?"))withEscrow(function(){$("mpmsg").textContent="Launching\u2026";doSwitch();});};d.appendChild(lb);}
 box.appendChild(d);
 });
 const bw=$("mpbarwrap"), bar=$("mpbar");
 if(busy){ bw.style.display=""; const pct=dl.total?Math.floor(100*dl.received/dl.total):0; bar.style.width=pct+"%"; $("mpmsg").textContent="Downloading "+(dl.id||"")+" \u2026 "+pct+"%"; if(!mpTimer) mpTimer=setInterval(loadToys,2000); }
 else { bw.style.display="none"; if(mpTimer){ clearInterval(mpTimer); mpTimer=null; }
 if(dl.state==="error"){ $("mpmsg").textContent="Download failed: "+(dl.error||"unknown"); gAutoSwitch=false; }
-else if(dl.state==="done"){ if(gAutoSwitch){ gAutoSwitch=false; $("mpmsg").textContent="Installed - switching\u2026"; doSwitch(); } else $("mpmsg").textContent="Installed in the other slot - use Switch above to boot it."; } }
+else if(dl.state==="done"){ if(gAutoSwitch){ gAutoSwitch=false; $("mpmsg").textContent="Installed - switching\u2026"; doSwitch(); } else $("mpmsg").textContent="Installed in the other slot - Launch boots it."; } }
 }
 async function dlToy(id){ $("mpmsg").textContent="Starting download\u2026"; try{ const r=await mpPost("/toy-download",{id:id}); if(r.ok){ if(!mpTimer) mpTimer=setInterval(loadToys,2000); loadToys(); } else $("mpmsg").textContent=r.error||"Could not start the download."; }catch(e){ $("mpmsg").textContent="Request failed."; } }
-$("mprefresh").onclick=async function(){ $("mpmsg").textContent="Fetching catalog\u2026"; try{ const r=await mpPost("/toys-refresh",{}); if(r.ok){ $("mpmsg").textContent="Catalog refreshed."; loadToys(); } else $("mpmsg").textContent=r.error||"Refresh failed."; }catch(e){ $("mpmsg").textContent="Request failed - the device did not answer. Try again."; } };
+$("mprefresh").onclick=async function(){ $("mpmsg").textContent="Fetching catalog\u2026"; try{ const r=await mpPost("/toys-refresh",{}); if(r.ok){ $("mpmsg").textContent="Catalog refreshed."; loadToys(); } else $("mpmsg").textContent=r.error||"Refresh failed."; }catch(e){ $("mpmsg").textContent="Request failed. Try again."; } };
 poll(); loadToys(); setInterval(poll,5000);
 </script>
 </body></html>)PAGE";
@@ -1195,7 +1196,7 @@ void meshtoyWebBegin()
   // "request handler not found" dozens of times a second.
   webServer.onNotFound([]() { webServer.send(404, "text/plain", ""); });
   webServer.begin();
-  Serial.println("DEBUG: MeshToys web interface at http://meshtoy.local");
+  Serial.println("DEBUG: MeshToys web at http://meshtoy.local");
 }
 
 void meshtoyWebLoop()

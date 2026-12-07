@@ -1,9 +1,9 @@
-# MeshCore Companion — MeshToys toy v0.1.4
+# MeshCore Companion — MeshToys toy v0.1.5
 
 A fully functional MeshCore **companion** node for the LilyGO T-LoRa Dual,
 packaged as a [MeshToys](https://github.com/chadodes/MeshToys) toy: it is
 built on the MeshToys partition profile `tlora-dual-1280`, carries the
-`meshtoy:meshcore-companion rev:0.1.4` identity marker, and has the
+`meshtoy:meshcore-companion rev:0.1.5` identity marker, and has the
 MeshToys marketplace web interface built in — so a MeshToys base (either
 Multipass station) can download it from the catalog, verify it, and
 install it into the idle app slot, and the companion itself can browse
@@ -19,14 +19,23 @@ the usual way.
 
 | File | Size | SHA-256 |
 |---|---|---|
-| `meshcore-companion-v0.1.4-app.bin` | 1,299,904 B | `d862c5acad0498f549592e16a91e2083cb72c943d6efb3cb52b0f70b54ec876d` |
-| `meshcore-companion-v0.1.4.bin` (factory) | 1,365,440 B | `3a8e37fa93de9d932dbe85f6fb851892e12fa83ce17707873e272f977996e0f4` |
+| `meshcore-companion-v0.1.5-app.bin` | 1,299,872 B | `b6ea5bce70df34afc4d7b2b6f40e0b4898458541be6837d6e7b7561d4d2dbf1c` |
+| `meshcore-companion-v0.1.5.bin` (factory) | 1,365,488 B | `3b5a66005bdc8e09a3f8c26ffd4591bd38116224ed3c2362bd4c97238a5fb58c` |
 
 The app image fits the 1,310,720 B toy slot and is also under the
 1,300,000 B cap the bases' download verifier enforces — by 96 B, so
 the page copy in the web module is kept deliberately tight. The
 generated `partitions.bin` hashes to MD5
 `a039c66cd3488176037b616b7595fe72` — the `tlora-dual-1280` profile.
+
+## Changes in v0.1.5 — Launch button
+
+- **Launch button in the Marketplace:** a toy whose status is
+  "installed" now gets a Launch button beside Download (same
+  pattern as the stations and the scanner): confirm, escrow
+  check, and the board reboots into it. Page copy trimmed in a
+  few places to stay under the 1,300,000 B staging cap
+  (128 B of headroom).
 
 ## Changes in v0.1.4 — the marketplace post fix
 
