@@ -25,6 +25,8 @@ https://chadodes.github.io/TLoRa-Dual-MeshCore/
 
 **Get the board:** [T-LoRa Dual at LilyGO](https://www.lilygo.cc/3cbm9h) — *affiliate link: buying through it supports this project at no extra cost to you.* Images: LilyGO.
 
+**Board docs:** [LilyGO T-LoRa Dual wiki](https://wiki.lilygo.cc/products/t-lora-series/t-lora-dual/) — official pinout, specs, and schematic.
+
 | | |
 |---|---|
 | Board | LILYGO T-LoRa Dual (T-ELRS), variant **915 MHz [H757-03]** (order LILYGO-95460) |
