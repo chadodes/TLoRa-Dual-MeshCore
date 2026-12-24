@@ -1,0 +1,930 @@
+diff --git a/examples/companion_radio/DataStore.cpp b/examples/companion_radio/DataStore.cpp
+index 06c56a7a..0cda9538 100644
+--- a/examples/companion_radio/DataStore.cpp
++++ b/examples/companion_radio/DataStore.cpp
+@@ -1,5 +1,10 @@
+ #include <Arduino.h>
+ #include "DataStore.h"
++#ifdef MESHTOY_RC
++#define DS_PATH(name) path(buf, name)
++#else
++#define DS_PATH(name) (name)
++#endif
+ 
+ #if defined(EXTRAFS) || defined(QSPIFLASH)
+   #define MAX_BLOBRECS 100
+@@ -7,7 +12,7 @@
+   #define MAX_BLOBRECS 20
+ #endif
+ 
+-DataStore::DataStore(FILESYSTEM& fs, mesh::RTCClock& clock) : _fs(&fs), _fsExtra(nullptr), _clock(&clock),
++DataStore::DataStore(FILESYSTEM& fs, mesh::RTCClock& clock, const char* prefix) : _fs(&fs), _fsExtra(nullptr), _clock(&clock), _prefix(prefix),
+ #if defined(NRF52_PLATFORM) || defined(STM32_PLATFORM)
+     identity_store(fs, "")
+ #elif defined(RP2040_PLATFORM)
+@@ -59,8 +64,12 @@ void DataStore::begin() {
+   #endif
+ #else
+   // init 'blob store' support
++  #ifdef MESHTOY_RC
++  _fs->mkdir(_prefix && _prefix[0] ? "/rep_bl" : "/bl");
++#else
+   _fs->mkdir("/bl");
+ #endif
++#endif
+ }
+ 
+ #if defined(ESP32)
+@@ -182,21 +191,34 @@ bool DataStore::formatFileSystem() {
+ }
+ 
+ bool DataStore::loadMainIdentity(mesh::LocalIdentity &identity) {
++  #ifdef MESHTOY_RC
++  return identity_store.load(_prefix && _prefix[0] ? "_rep" : "_main", identity);
++#else
+   return identity_store.load("_main", identity);
++#endif
+ }
+ 
+ bool DataStore::saveMainIdentity(const mesh::LocalIdentity &identity) {
++  #ifdef MESHTOY_RC
++  return identity_store.save(_prefix && _prefix[0] ? "_rep" : "_main", identity);
++#else
+   return identity_store.save("_main", identity);
++#endif
+ }
+ 
+ void DataStore::loadPrefs(NodePrefs& prefs) {
+-  if (_fs->exists("/prefs.json")) {
+-    File file = openRead(_fs, "/prefs.json");
++  char buf[40];
++  if (_fs->exists(DS_PATH("/prefs.json"))) {
++    File file = openRead(_fs, DS_PATH("/prefs.json"));
+     if (file) {
+       prefs.loadSerial(file);   // new Serial prefs
+       file.close();
+     }
++  #ifdef MESHTOY_RC
++  } else if ((!_prefix || !_prefix[0]) && _fs->exists("/new_prefs")) {
++#else
+   } else if (_fs->exists("/new_prefs")) {
++#endif
+     loadPrefsInt("/new_prefs", prefs);
+     if (savePrefs(prefs) ) {                // save to new format
+       //_fs->remove("/new_prefs"); // remove old
+@@ -247,7 +269,8 @@ void DataStore::loadPrefsInt(const char *filename, NodePrefs& _prefs) {
+ }
+ 
+ bool DataStore::savePrefs(NodePrefs& _prefs) {
+-  File file = openWrite(_fs, "/prefs.json");
++  char buf[40];
++  File file = openWrite(_fs, DS_PATH("/prefs.json"));
+   if (file) {
+     bool success = _prefs.saveSerial(file);
+     file.close();
+@@ -257,7 +280,8 @@ bool DataStore::savePrefs(NodePrefs& _prefs) {
+ }
+ 
+ void DataStore::loadContacts(DataStoreHost* host) {
+-File file = openRead(_getContactsChannelsFS(), "/contacts3");
++char buf[40];
++File file = openRead(_getContactsChannelsFS(), DS_PATH("/contacts3"));
+     if (file) {
+       bool full = false;
+       while (!full) {
+@@ -288,7 +312,8 @@ File file = openRead(_getContactsChannelsFS(), "/contacts3");
+ }
+ 
+ void DataStore::saveContacts(DataStoreHost* host, bool (*filter)(const ContactInfo& c)) {
+-  File file = openWrite(_getContactsChannelsFS(), "/contacts3");
++  char buf[40];
++  File file = openWrite(_getContactsChannelsFS(), DS_PATH("/contacts3"));
+   if (file) {
+     uint32_t idx = 0;
+     ContactInfo c;
+@@ -321,7 +346,8 @@ void DataStore::saveContacts(DataStoreHost* host, bool (*filter)(const ContactIn
+ }
+ 
+ void DataStore::loadChannels(DataStoreHost* host) {
+-    File file = openRead(_getContactsChannelsFS(), "/channels2");
++    char buf[40];
++    File file = openRead(_getContactsChannelsFS(), DS_PATH("/channels2"));
+     if (file) {
+       bool full = false;
+       uint8_t channel_idx = 0;
+@@ -346,7 +372,8 @@ void DataStore::loadChannels(DataStoreHost* host) {
+ }
+ 
+ void DataStore::saveChannels(DataStoreHost* host) {
+-  File file = openWrite(_getContactsChannelsFS(), "/channels2");
++  char buf[40];
++  File file = openWrite(_getContactsChannelsFS(), DS_PATH("/channels2"));
+   if (file) {
+     uint8_t channel_idx = 0;
+     ChannelDetails ch;
+@@ -556,16 +583,21 @@ bool DataStore::deleteBlobByKey(const uint8_t key[], int key_len) {
+   return true; // this is just a stub on NRF52/STM32 platforms
+ }
+ #else
+-inline void makeBlobPath(const uint8_t key[], int key_len, char* path, size_t path_size) {
++inline void makeBlobPath(const uint8_t key[], int key_len, char* path, size_t path_size, const char* prefix = "") {
+   char fname[18];
+   if (key_len > 8) key_len = 8; // just use first 8 bytes (prefix)
+   mesh::Utils::toHex(fname, key, key_len);
++#ifdef MESHTOY_RC
++  sprintf(path, (prefix && prefix[0]) ? "/rep_bl/%s" : "/bl/%s", fname);
++#else
++  (void)prefix;
+   sprintf(path, "/bl/%s", fname);
++#endif
+ }
+ 
+ uint8_t DataStore::getBlobByKey(const uint8_t key[], int key_len, uint8_t dest_buf[]) {
+   char path[64];
+-  makeBlobPath(key, key_len, path, sizeof(path));
++  makeBlobPath(key, key_len, path, sizeof(path), _prefix);
+ 
+   if (_fs->exists(path)) {
+     File f = openRead(_fs, path);
+@@ -580,7 +612,7 @@ uint8_t DataStore::getBlobByKey(const uint8_t key[], int key_len, uint8_t dest_b
+ 
+ bool DataStore::putBlobByKey(const uint8_t key[], int key_len, const uint8_t src_buf[], uint8_t len) {
+   char path[64];
+-  makeBlobPath(key, key_len, path, sizeof(path));
++  makeBlobPath(key, key_len, path, sizeof(path), _prefix);
+ 
+   File f = openWrite(_fs, path);
+   if (f) {
+@@ -595,7 +627,7 @@ bool DataStore::putBlobByKey(const uint8_t key[], int key_len, const uint8_t src
+ 
+ bool DataStore::deleteBlobByKey(const uint8_t key[], int key_len) {
+   char path[64];
+-  makeBlobPath(key, key_len, path, sizeof(path));
++  makeBlobPath(key, key_len, path, sizeof(path), _prefix);
+ 
+   _fs->remove(path);
+   
+diff --git a/examples/companion_radio/DataStore.h b/examples/companion_radio/DataStore.h
+index e0a145ca..cdea99c1 100644
+--- a/examples/companion_radio/DataStore.h
++++ b/examples/companion_radio/DataStore.h
+@@ -18,6 +18,17 @@ class DataStore {
+   FILESYSTEM* _fsExtra;
+   mesh::RTCClock* _clock;
+   IdentityStore identity_store;
++  const char* _prefix;   // "" = legacy companion paths; "/rep" = repeater-role paths (dual-instance builds)
++  const char* path(char* buf, const char* name) const {
++    // name is like "/prefs.json"; prefixed form is "/rep_prefs.json"
++#ifndef MESHTOY_RC
++    (void)buf; return name;
++#endif
++    if (!_prefix || !_prefix[0]) return name;
++    // small static rotation is unsafe across nested calls; callers use one path at a time
++    snprintf(buf, 40, "%s_%s", _prefix, name + 1);
++    return buf;
++  }
+ 
+   void loadPrefsInt(const char *filename, NodePrefs& prefs);
+ #if defined(NRF52_PLATFORM) || defined(STM32_PLATFORM)
+@@ -25,7 +36,7 @@ class DataStore {
+ #endif
+ 
+ public:
+-  DataStore(FILESYSTEM& fs, mesh::RTCClock& clock);
++  DataStore(FILESYSTEM& fs, mesh::RTCClock& clock, const char* prefix = "");
+   DataStore(FILESYSTEM& fs, FILESYSTEM& fsExtra, mesh::RTCClock& clock);
+   void begin();
+   bool formatFileSystem();
+diff --git a/examples/companion_radio/MyMesh.cpp b/examples/companion_radio/MyMesh.cpp
+index f32ea67a..700870a7 100644
+--- a/examples/companion_radio/MyMesh.cpp
++++ b/examples/companion_radio/MyMesh.cpp
+@@ -897,9 +897,11 @@ uint32_t MyMesh::calcDirectTimeoutMillisFor(uint32_t pkt_airtime_millis, uint8_t
+ 
+ void MyMesh::onSendTimeout() {}
+ 
+-MyMesh::MyMesh(mesh::Radio &radio, mesh::RNG &rng, mesh::RTCClock &rtc, SimpleMeshTables &tables, DataStore& store)
++MyMesh::MyMesh(mesh::Radio &radio, mesh::RNG &rng, mesh::RTCClock &rtc, SimpleMeshTables &tables, DataStore& store,
++               int role, WRAPPER_CLASS* drv)
+     : BaseChatMesh(radio, *new ArduinoMillis(), rng, rtc, *new StaticPoolPacketManager(16), tables),
+-      _serial(NULL), telemetry(MAX_PACKET_PAYLOAD - 4), _store(&store), _listener(NULL), _iter(0) {
++      _serial(NULL), telemetry(MAX_PACKET_PAYLOAD - 4), _store(&store), _listener(NULL), _iter(0),
++      _role(role), _drv(drv ? drv : &radio_driver), _nextAdvertMs(0), _nextFloodAdvertMs(0) {
+   _iter_started = false;
+   _cli_rescue = false;
+   cli_command[0] = 0;
+@@ -932,7 +934,16 @@ MyMesh::MyMesh(mesh::Radio &radio, mesh::RNG &rng, mesh::RTCClock &rtc, SimpleMe
+   _prefs.radio_fem_txgain = 0;
+ #endif
+   //_prefs.rx_delay_base = 10.0f;  enable once new algo fixed
++#ifdef MESHTOY_RC
++  _prefs.setRepeatEn(_role == 1);
++  if (_role == 1) {
++    _prefs.manual_add_contacts = 1;      // repeater: never auto-add contacts
++    _prefs.advert_loc_policy = ADVERT_LOC_SHARE;
++    strcpy(_prefs.node_name, "Multipass Repeater");
++  }
++#else
+   _prefs.setRepeatEn(false);
++#endif
+ #if defined(USE_SX1262) || defined(USE_SX1268)
+ #ifdef SX126X_RX_BOOSTED_GAIN
+   _prefs.rx_boosted_gain = SX126X_RX_BOOSTED_GAIN;
+@@ -957,7 +968,11 @@ void MyMesh::begin() {
+ 
+ // if name is provided as a build flag, use that as default node name instead
+ #ifdef ADVERT_NAME
++  #ifdef MESHTOY_RC
++  if (_role != 1) strcpy(_prefs.node_name, ADVERT_NAME);
++#else
+   strcpy(_prefs.node_name, ADVERT_NAME);
++#endif
+ #else
+   // use hex of first 4 bytes of identity public key as default node name
+   char pub_key_hex[10];
+@@ -978,8 +993,18 @@ void MyMesh::begin() {
+ 
+   // load persisted prefs
+   _store->loadPrefs(_prefs);
++#ifdef MESHTOY_RC
++  if (_role == 1) {   // repeater role is fixed, whatever prefs say
++    _prefs.setRepeatEn(true);
++    _prefs.manual_add_contacts = 1;
++  } else {
++    _prefs.setRepeatEn(false);   // companion never repeats: Radio 1 is the repeater
++  }
++#endif
++#ifndef MESHTOY_RC
+   sensors.node_lat = _prefs.node_lat;
+   sensors.node_lon = _prefs.node_lon;
++#endif
+ 
+   // sanitise bad pref values
+   _prefs.rx_delay_base = constrain(_prefs.rx_delay_base, 0, 20.0f);
+@@ -997,19 +1022,31 @@ void MyMesh::begin() {
+   _active_ble_pin = _prefs.ble_pin;
+ 
+   resetContacts();
+-  _store->loadContacts(this);
+-  bootstrapRTCfromContacts();
+-  addChannel("Public", PUBLIC_GROUP_PSK); // pre-configure public channel
+-  _store->loadChannels(this);
++#ifdef MESHTOY_RC
++  if (_role != 1) {   // repeater keeps no contacts/channels
++#endif
++    _store->loadContacts(this);
++    bootstrapRTCfromContacts();
++    addChannel("Public", PUBLIC_GROUP_PSK); // pre-configure public channel
++    _store->loadChannels(this);
++#ifdef MESHTOY_RC
++  }
++#endif
+ 
+-  radio_driver.setParams(_prefs.freq, _prefs.bw, _prefs.sf, _prefs.cr);
+-  radio_driver.setTxPower(_prefs.tx_power_dbm);
+-  radio_driver.setRxBoostedGainMode(_prefs.rx_boosted_gain);
++  applyRadioPrefs();
+ 
++#ifdef MESHTOY_RC
++  if (_role != 1) board.attachDynamicPrefs(_prefs.getCustom());
++  if (_role == 1) {
++    _nextAdvertMs = millis() + 16000;          // zero-hop advert shortly after boot
++    _nextFloodAdvertMs = millis() + 60000;     // then a flood advert so maps/apps learn it
++  }
++#else
+   board.attachDynamicPrefs(_prefs.getCustom());
++#endif
+ 
+   MESH_DEBUG_PRINTLN("RX Boosted Gain Mode: %s",
+-                     radio_driver.getRxBoostedGainMode() ? "Enabled" : "Disabled");
++                     _drv->getRxBoostedGainMode() ? "Enabled" : "Disabled");
+ }
+ 
+ const char *MyMesh::getNodeName() {
+@@ -1083,15 +1120,15 @@ void MyMesh::handleCmdFrame(size_t len) {
+     _iter_started = false; // stop any left-over ContactsIterator
+     int i = 0;
+     out_frame[i++] = RESP_CODE_SELF_INFO;
+-    out_frame[i++] = ADV_TYPE_CHAT; // what this node Advert identifies as (maybe node's pronouns too?? :-)
++    out_frame[i++] = advertType(); // what this node Advert identifies as
+     out_frame[i++] = _prefs.tx_power_dbm;
+     out_frame[i++] = MAX_LORA_TX_POWER;
+     memcpy(&out_frame[i], self_id.pub_key, PUB_KEY_SIZE);
+     i += PUB_KEY_SIZE;
+ 
+     int32_t lat, lon;
+-    lat = (sensors.node_lat * 1000000.0);
+-    lon = (sensors.node_lon * 1000000.0);
++    lat = (_prefs.node_lat * 1000000.0);
++    lon = (_prefs.node_lon * 1000000.0);
+     memcpy(&out_frame[i], &lat, 4);
+     i += 4;
+     memcpy(&out_frame[i], &lon, 4);
+@@ -1271,8 +1308,12 @@ void MyMesh::handleCmdFrame(size_t len) {
+       memcpy(&alt, &cmd_frame[9], 4); // for FUTURE support
+     }
+     if (lat <= 90 * 1E6 && lat >= -90 * 1E6 && lon <= 180 * 1E6 && lon >= -180 * 1E6) {
+-      sensors.node_lat = ((double)lat) / 1000000.0;
+-      sensors.node_lon = ((double)lon) / 1000000.0;
++      _prefs.node_lat = ((double)lat) / 1000000.0;
++      _prefs.node_lon = ((double)lon) / 1000000.0;
++#ifndef MESHTOY_RC
++      sensors.node_lat = _prefs.node_lat;
++      sensors.node_lon = _prefs.node_lon;
++#endif
+       savePrefs();
+       writeOKFrame();
+     } else {
+@@ -1296,11 +1337,7 @@ void MyMesh::handleCmdFrame(size_t len) {
+     }
+   } else if (cmd_frame[0] == CMD_SEND_SELF_ADVERT) {
+     mesh::Packet* pkt;
+-    if (_prefs.advert_loc_policy == ADVERT_LOC_NONE) {
+-      pkt = createSelfAdvert(_prefs.node_name);
+-    } else {
+-      pkt = createSelfAdvert(_prefs.node_name, sensors.node_lat, sensors.node_lon);
+-    }
++    pkt = createRoleAdvert();
+     if (pkt) {
+       if (len >= 2 && cmd_frame[1] == 1) { // optional param (1 = flood, 0 = zero hop)
+         unsigned long delay_millis = 0;
+@@ -1380,11 +1417,7 @@ void MyMesh::handleCmdFrame(size_t len) {
+     if (len < 1 + PUB_KEY_SIZE) {
+       // export SELF
+       mesh::Packet* pkt;
+-      if (_prefs.advert_loc_policy == ADVERT_LOC_NONE) {
+-        pkt = createSelfAdvert(_prefs.node_name);
+-      } else {
+-        pkt = createSelfAdvert(_prefs.node_name, sensors.node_lat, sensors.node_lon);
+-      }
++      pkt = createRoleAdvert();
+       if (pkt) {
+         pkt->header |= ROUTE_TYPE_FLOOD; // would normally be sent in this mode
+ 
+@@ -1444,10 +1477,14 @@ void MyMesh::handleCmdFrame(size_t len) {
+       _prefs.cr = cr;
+       _prefs.freq = (float)freq / 1000.0;
+       _prefs.bw = (float)bw / 1000.0;
++#ifdef MESHTOY_RC
++      _prefs.setRepeatEn(_role == 1);
++#else
+       _prefs.setRepeatEn(repeat != 0);
++#endif
+       savePrefs();
+ 
+-      radio_driver.setParams(_prefs.freq, _prefs.bw, _prefs.sf, _prefs.cr);
++      _drv->setParams(_prefs.freq, _prefs.bw, _prefs.sf, _prefs.cr);
+       MESH_DEBUG_PRINTLN("OK: CMD_SET_RADIO_PARAMS: f=%d, bw=%d, sf=%d, cr=%d", freq, bw, (uint32_t)sf,
+                          (uint32_t)cr);
+ 
+@@ -1464,7 +1501,7 @@ void MyMesh::handleCmdFrame(size_t len) {
+     } else {
+       _prefs.tx_power_dbm = power;
+       savePrefs();
+-      radio_driver.setTxPower(_prefs.tx_power_dbm);
++      _drv->setTxPower(_prefs.tx_power_dbm);
+       writeOKFrame();
+     }
+   } else if (cmd_frame[0] == CMD_SET_TUNING_PARAMS) {
+@@ -1930,8 +1967,8 @@ void MyMesh::handleCmdFrame(size_t len) {
+       out_frame[i++] = RESP_CODE_STATS;
+       out_frame[i++] = STATS_TYPE_RADIO;
+       int16_t noise_floor = (int16_t)_radio->getNoiseFloor();
+-      int8_t last_rssi = (int8_t)radio_driver.getLastRSSI();
+-      int8_t last_snr = (int8_t)(radio_driver.getLastSNR() * 4); // scaled by 4 for 0.25 dB precision
++      int8_t last_rssi = (int8_t)_drv->getLastRSSI();
++      int8_t last_snr = (int8_t)(_drv->getLastSNR() * 4); // scaled by 4 for 0.25 dB precision
+       uint32_t tx_air_secs = getTotalAirTime() / 1000;
+       uint32_t rx_air_secs = getReceiveAirTime() / 1000;
+       memcpy(&out_frame[i], &noise_floor, 2); i += 2;
+@@ -1944,13 +1981,13 @@ void MyMesh::handleCmdFrame(size_t len) {
+       int i = 0;
+       out_frame[i++] = RESP_CODE_STATS;
+       out_frame[i++] = STATS_TYPE_PACKETS;
+-      uint32_t recv = radio_driver.getPacketsRecv();
+-      uint32_t sent = radio_driver.getPacketsSent();
++      uint32_t recv = _drv->getPacketsRecv();
++      uint32_t sent = _drv->getPacketsSent();
+       uint32_t n_sent_flood = getNumSentFlood();
+       uint32_t n_sent_direct = getNumSentDirect();
+       uint32_t n_recv_flood = getNumRecvFlood();
+       uint32_t n_recv_direct = getNumRecvDirect();
+-      uint32_t n_recv_errors = radio_driver.getPacketsRecvErrors();
++      uint32_t n_recv_errors = _drv->getPacketsRecvErrors();
+       memcpy(&out_frame[i], &recv, 4); i += 4;
+       memcpy(&out_frame[i], &sent, 4); i += 4;
+       memcpy(&out_frame[i], &n_sent_flood, 4); i += 4;
+@@ -2418,11 +2455,43 @@ void MyMesh::loop() {
+   if (_cli_rescue) {
+     checkCLIRescueCmd();
+   } else {
++#if defined(MESHTOY_RC)
++    if (_role == 1) {
++      // repeater instance: no app interface, no serial CLI (the companion
++      // instance owns the UART); just periodic adverts.
++      unsigned long now = millis();
++      if (_nextAdvertMs && (long)(now - _nextAdvertMs) >= 0) {
++        sendAdvertNow(false);
++        _nextAdvertMs = now + 30UL * 60UL * 1000UL;   // zero-hop every 30 min
++      }
++      if (_nextFloodAdvertMs && (long)(now - _nextFloodAdvertMs) >= 0) {
++        sendAdvertNow(true);
++        _nextFloodAdvertMs = now + 12UL * 3600UL * 1000UL;   // flood every 12 h
++      }
++    } else {
++      checkSerialInterface();
++      // serial CLI + Improv + 'w' are serviced from main loop (rc_serial)
++    }
++#elif defined(MESHTOY_COMPANION)
++    // MeshToy companion: BLE-less and headless, so the stock ways into the
++    // rescue CLI (Companion CLI over BLE/app, or a display long-press) can
++    // never fire - yet the CLI is the only way to provision WiFi. Serve the
++    // plain-text CLI on the serial port ALONGSIDE the app interfaces, not
++    // in place of them: checkSerialInterface() is the only path that polls
++    // the InterfaceManager for received app frames, so replacing it (as
++    // v0.1.1 did) leaves the app connected but unanswered. There is no
++    // stream contention - no USB serial interface is compiled into this
++    // build, so the manager carries only the WiFi interface, while
++    // checkCLIRescueCmd() reads the bare hardware UART.
++    checkSerialInterface();
++    checkCLIRescueCmd();
++#else
+     checkSerialInterface();
+ #if defined(ENABLE_WIFI_INTERFACE) && defined(RP2040_PLATFORM) && !defined(ENABLE_USB_INTERFACE)
+     // RP2040 WiFi builds are headless and have no way into the rescue CLI (that needs a
+     // display + long-press), so serve config commands on the otherwise unused USB serial
+     checkCLIRescueCmd();
++#endif
+ #endif
+   }
+ 
+@@ -2433,19 +2502,52 @@ void MyMesh::loop() {
+   }
+ }
+ 
+-bool MyMesh::advert() {
+-  mesh::Packet* pkt;
++void MyMesh::applyRadioPrefs() {
++  _drv->setParams(_prefs.freq, _prefs.bw, _prefs.sf, _prefs.cr);
++  _drv->setTxPower(_prefs.tx_power_dbm);
++  _drv->setRxBoostedGainMode(_prefs.rx_boosted_gain);
++}
++
++mesh::Packet* MyMesh::createRoleAdvert() {
++#ifndef MESHTOY_RC
+   if (_prefs.advert_loc_policy == ADVERT_LOC_NONE) {
+-    pkt = createSelfAdvert(_prefs.node_name);
++    return createSelfAdvert(_prefs.node_name);
++  }
++  return createSelfAdvert(_prefs.node_name, sensors.node_lat, sensors.node_lon);
++#else
++  uint8_t app_data[MAX_ADVERT_DATA_SIZE];
++  uint8_t app_data_len;
++  bool shareLoc = _prefs.advert_loc_policy != ADVERT_LOC_NONE &&
++                  (_prefs.node_lat != 0 || _prefs.node_lon != 0);
++  if (shareLoc) {
++    AdvertDataBuilder builder(advertType(), _prefs.node_name, _prefs.node_lat, _prefs.node_lon);
++    app_data_len = builder.encodeTo(app_data);
+   } else {
+-    pkt = createSelfAdvert(_prefs.node_name, sensors.node_lat, sensors.node_lon);
++    AdvertDataBuilder builder(advertType(), _prefs.node_name);
++    app_data_len = builder.encodeTo(app_data);
+   }
+-  if (pkt) {
++  return createAdvert(self_id, app_data, app_data_len);
++#endif
++}
++
++bool MyMesh::sendAdvertNow(bool flood) {
++  mesh::Packet* pkt = createRoleAdvert();
++  if (!pkt) return false;
++#ifdef MESHTOY_RC
++  if (flood) {
++    TransportKey default_scope;
++    memcpy(&default_scope.key, _prefs.default_scope_key, sizeof(default_scope.key));
++    sendFloodScoped(default_scope, pkt, 0);
++  } else
++#endif
++  {
+     sendZeroHop(pkt);
+-    return true;
+-  } else {
+-    return false;
+   }
++  return true;
++}
++
++bool MyMesh::advert() {
++  return sendAdvertNow(false);
+ }
+ 
+ // To check if there is pending work
+diff --git a/examples/companion_radio/MyMesh.h b/examples/companion_radio/MyMesh.h
+index 944790df..35e1c372 100644
+--- a/examples/companion_radio/MyMesh.h
++++ b/examples/companion_radio/MyMesh.h
+@@ -108,7 +108,22 @@ public:
+       virtual ~Listener() { }
+   };
+ 
+-  MyMesh(mesh::Radio &radio, mesh::RNG &rng, mesh::RTCClock &rtc, SimpleMeshTables &tables, DataStore& store);
++  // role: 0 = companion (chat), 1 = repeater (dual-instance RC toy).
++  // drv: this instance's radio wrapper (defaults to the global radio_driver).
++  MyMesh(mesh::Radio &radio, mesh::RNG &rng, mesh::RTCClock &rtc, SimpleMeshTables &tables, DataStore& store,
++         int role = 0, WRAPPER_CLASS* drv = nullptr);
++  int role() const { return _role; }
++  uint8_t advertType() const {
++#ifdef MESHTOY_RC
++    return _role == 1 ? ADV_TYPE_REPEATER : ADV_TYPE_CHAT;
++#else
++    return ADV_TYPE_CHAT;
++#endif
++  }
++  WRAPPER_CLASS* drv() { return _drv; }
++  void applyRadioPrefs();
++  bool sendAdvertNow(bool flood);
++  bool cliCommand(const char* text, char* reply) { return handleCommand(text, 0, reply); }
+ 
+   void begin();
+   void startInterface(BaseSerialInterface &serial);
+@@ -195,8 +210,10 @@ protected:
+ 
+ public:
+   void savePrefs() {
++#ifndef MESHTOY_RC
+     _prefs.node_lat = sensors.node_lat;
+     _prefs.node_lon = sensors.node_lon;
++#endif
+     _store->savePrefs(_prefs);
+     _prefs.clearDirty();
+   }
+@@ -241,6 +258,10 @@ private:
+ 
+   DataStore* _store;
+   NodePrefs _prefs;
++  int _role;
++  WRAPPER_CLASS* _drv;
++  unsigned long _nextAdvertMs, _nextFloodAdvertMs;
++  mesh::Packet* createRoleAdvert();
+   uint32_t pending_login;
+   uint32_t pending_status;
+   uint32_t pending_telemetry, pending_discovery;   // pending _TELEMETRY_REQ
+diff --git a/examples/companion_radio/main.cpp b/examples/companion_radio/main.cpp
+index 839d4958..57a5a9bd 100644
+--- a/examples/companion_radio/main.cpp
++++ b/examples/companion_radio/main.cpp
+@@ -64,6 +64,18 @@ MultiSerialInterface interface_manager;
+   #endif
+ #endif
+ 
++// MeshToys web interface (companion toy builds only; see
++// variants/lilygo_tlora_dual_toy/meshtoy_web.*)
++#ifdef MESHTOY_COMPANION
++  #include <meshtoy_web.h>
++#endif
++#ifdef MESHTOY_RC
++  #include <rc_serial.h>
++#endif
++#if defined(MESHTOY_COMPANION) && defined(ESP32)
++  #include <Preferences.h>   // first-boot adoption of the base stations' NVS WiFi creds (below)
++#endif
++
+ // include usb interface
+ #if defined(ENABLE_USB_INTERFACE)
+   #include <helpers/ArduinoSerialInterface.h>
+@@ -104,6 +116,9 @@ MultiSerialInterface interface_manager;
+ #elif defined(ESP32)
+   #include <SPIFFS.h>
+   DataStore store(SPIFFS, rtc_clock);
++  #ifdef MESHTOY_RC
++  DataStore store_repeater(SPIFFS, rtc_clock, "/rep");
++  #endif
+ #endif
+ 
+ /* GLOBAL OBJECTS */
+@@ -114,7 +129,13 @@ MultiSerialInterface interface_manager;
+ 
+ StdRNG fast_rng;
+ SimpleMeshTables tables;
++#ifdef MESHTOY_RC
++SimpleMeshTables tables_repeater;
++MyMesh repeater_mesh(radio_driver_repeater, fast_rng, rtc_clock, tables_repeater, store_repeater, 1, &radio_driver_repeater);
++MyMesh the_mesh(radio_driver_companion, fast_rng, rtc_clock, tables, store, 0, &radio_driver_companion);
++#else
+ MyMesh the_mesh(radio_driver, fast_rng, rtc_clock, tables, store);
++#endif
+ 
+ /* END GLOBAL OBJECTS */
+ 
+@@ -136,6 +157,12 @@ void setup() {
+   Serial.begin(115200);
+   board.begin();
+ 
++#ifdef MESHTOY_COMPANION
++  // MeshToy companion: the serial port is a plain-text CLI in this build
++  // (see MyMesh::loop), not the binary companion interface.
++  Serial.println("serial CLI active");
++#endif
++
+ #ifdef HAS_EXTERNAL_WATCHDOG
+   external_watchdog.begin();
+ #endif
+@@ -180,7 +207,15 @@ void setup() {
+ #elif defined(ESP32)
+   SPIFFS.begin(true);
+   store.begin();
++#ifdef MESHTOY_RC
++  store_repeater.begin();
++  repeater_mesh.begin();
++  rcWebSetMeshes(&repeater_mesh, &the_mesh);
++#endif
+   the_mesh.begin();
++#ifdef MESHTOY_RC
++  rcSerialBegin(&the_mesh);
++#endif
+ #else
+   #error "need to define filesystem"
+ #endif
+@@ -212,6 +247,51 @@ void setup() {
+ 
+ // add wifi interface
+ #ifdef ENABLE_WIFI_INTERFACE
++#if defined(MESHTOY_COMPANION) && defined(ESP32)
++  // MeshToy companion - first-boot WiFi provisioning: if the companion has
++  // no credentials of its own, adopt a set stored in this board's NVS.
++  // Adoption order (MeshToys SPEC 6.7): the shared credential escrow
++  // (namespace "meshtoy", keys "wssid"/"wpass") first, then the founding
++  // stations' legacy namespaces - Meshtastic station: "multipass", keys
++  // "wssid"/"wpass"; MeshCore station: "multipassmc", keys "ssid"/"pass".
++  // The adopted creds are written to the companion's prefs and saved, so
++  // this only ever runs until the companion has its own.
++  if (!the_mesh.getNodePrefs()->wifi_ssid[0]) {
++    Preferences nvs;
++    String ssid, pass;
++    const char* src = nullptr;
++    nvs.begin("meshtoy", true);
++    ssid = nvs.getString("wssid", "");
++    pass = nvs.getString("wpass", "");
++    nvs.end();
++    if (ssid.length()) {
++      src = "meshtoy escrow";
++    } else {
++      nvs.begin("multipass", true);
++      ssid = nvs.getString("wssid", "");
++      pass = nvs.getString("wpass", "");
++      nvs.end();
++      if (ssid.length()) {
++        src = "multipass";
++      } else {
++        nvs.begin("multipassmc", true);
++        ssid = nvs.getString("ssid", "");
++        pass = nvs.getString("pass", "");
++        nvs.end();
++        if (ssid.length()) src = "multipassmc";
++      }
++    }
++    if (ssid.length()) {
++      NodePrefs* prefs = the_mesh.getNodePrefs();
++      strncpy(prefs->wifi_ssid, ssid.c_str(), sizeof(prefs->wifi_ssid) - 1);
++      prefs->wifi_ssid[sizeof(prefs->wifi_ssid) - 1] = 0;
++      strncpy(prefs->wifi_pwd, pass.c_str(), sizeof(prefs->wifi_pwd) - 1);
++      prefs->wifi_pwd[sizeof(prefs->wifi_pwd) - 1] = 0;
++      the_mesh.savePrefs();
++      Serial.printf("MeshToy companion: adopted WiFi credentials from %s NVS (SSID: %s)\n", src, prefs->wifi_ssid);
++    }
++  }
++#endif
+   // use wifi ssid and password from prefs if ssid is not empty, otherwise use the build flag defaults
+   if (the_mesh.getNodePrefs()->wifi_ssid[0]) {
+     strcpy(wifi_ssid, the_mesh.getNodePrefs()->wifi_ssid);
+@@ -290,6 +370,10 @@ void setup() {
+ }
+ 
+ void loop() {
++#ifdef MESHTOY_RC
++  repeater_mesh.loop();
++  rcSerialLoop();
++#endif
+   the_mesh.loop();
+   interface_manager.loop();
+   sensors.loop();
+@@ -338,4 +422,17 @@ void loop() {
+     }
+   }
+ #endif
++
++#if defined(MESHTOY_COMPANION) && defined(ENABLE_WIFI_INTERFACE)
++  // MeshToys web interface: start it once the companion's WiFi is up
++  // (meshtoyWebBegin is idempotent), then service HTTP clients and the
++  // marketplace download state machine from the loop.
++  if (wifi_enabled && WiFi.status() == WL_CONNECTED) {
++    // Keep the shared MeshToys credential escrow (SPEC 6.7) in sync with
++    // the credentials this companion is actually running on.
++    meshtoyEscrowMirror(wifi_ssid, wifi_pwd);
++    meshtoyWebBegin();
++    meshtoyWebLoop();
++  }
++#endif
+ }
+diff --git a/src/helpers/radiolib/RadioLibWrappers.cpp b/src/helpers/radiolib/RadioLibWrappers.cpp
+index e4d2ba1c..d3d9ca3f 100644
+--- a/src/helpers/radiolib/RadioLibWrappers.cpp
++++ b/src/helpers/radiolib/RadioLibWrappers.cpp
+@@ -11,27 +11,49 @@
+ #define NUM_NOISE_FLOOR_SAMPLES  64
+ #define SAMPLING_THRESHOLD  14
+ 
+-static volatile uint8_t state = STATE_IDLE;
++// Per-instance state registry: dual-radio boards run two wrappers on two
++// chips sharing one SPI bus, so the RX/TX state and its ISR flag must be
++// per wrapper, not one file-static. RadioLib's packet-received action is
++// a plain function pointer, so each wrapper claims a trampoline slot.
++#ifdef MESHTOY_RC
++#define MAX_WRAPPER_ISR_SLOTS 2
++#else
++#define MAX_WRAPPER_ISR_SLOTS 1
++#endif
++static RadioLibWrapper* isr_slots[MAX_WRAPPER_ISR_SLOTS] = { NULL };
+ 
+-// this function is called when a complete packet
+-// is transmitted by the module
+-static
++void radioLibWrapperSetFlag(int slot) {
++  if (slot >= 0 && slot < MAX_WRAPPER_ISR_SLOTS && isr_slots[slot]) {
++    isr_slots[slot]->_state |= STATE_INT_READY;
++  }
++}
+ #if defined(ESP8266) || defined(ESP32)
+-  ICACHE_RAM_ATTR
++  #define WRAPPER_ISR_ATTR ICACHE_RAM_ATTR
++#else
++  #define WRAPPER_ISR_ATTR
++#endif
++static WRAPPER_ISR_ATTR void setFlag0(void) { radioLibWrapperSetFlag(0); }
++#ifdef MESHTOY_RC
++static WRAPPER_ISR_ATTR void setFlag1(void) { radioLibWrapperSetFlag(1); }
++static void (*const setFlagTrampolines[MAX_WRAPPER_ISR_SLOTS])(void) = { setFlag0, setFlag1 };
++#else
++static void (*const setFlagTrampolines[MAX_WRAPPER_ISR_SLOTS])(void) = { setFlag0 };
+ #endif
+-void setFlag(void) {
+-  // we sent a packet, set the flag
+-  state |= STATE_INT_READY;
+-}
+ 
+ void RadioLibWrapper::begin() {
+-  _radio->setPacketReceivedAction(setFlag);  // this is also SentComplete interrupt
++  if (_isr_slot < 0) {
++    for (int i = 0; i < MAX_WRAPPER_ISR_SLOTS; i++) {
++      if (!isr_slots[i] || isr_slots[i] == this) { _isr_slot = i; isr_slots[i] = this; break; }
++    }
++    if (_isr_slot < 0) _isr_slot = 0;   // more wrappers than slots: share slot 0 (legacy behaviour)
++  }
++  _radio->setPacketReceivedAction(setFlagTrampolines[_isr_slot]);  // this is also SentComplete interrupt
+   _preamble_sf = getSpreadingFactor();
+   _radio->setPreambleLength(preambleLengthForSF(_preamble_sf)); // longer preamble for lower SF improves reliability
+-  state = STATE_IDLE;
++  _state = STATE_IDLE;
+ 
+   if (_board->getStartupReason() == BD_STARTUP_RX_PACKET) {  // received a LoRa packet (while in deep sleep)
+-    setFlag(); // LoRa packet is already received
++    radioLibWrapperSetFlag(_isr_slot); // LoRa packet is already received
+   }
+ 
+   _noise_floor = 0;
+@@ -56,7 +78,7 @@ void RadioLibWrapper::setTxPower(int8_t dbm) {
+ 
+ void RadioLibWrapper::idle() {
+   _radio->standby();
+-  state = STATE_IDLE;   // need another startReceive()
++  _state = STATE_IDLE;   // need another startReceive()
+ }
+ 
+ void RadioLibWrapper::triggerNoiseFloorCalibrate(int threshold) {
+@@ -73,10 +95,10 @@ void RadioLibWrapper::doResetAGC() {
+ 
+ void RadioLibWrapper::resetAGC() {
+   // make sure we're not mid-receive of packet!
+-  if ((state & STATE_INT_READY) != 0 || isReceivingPacket()) return;
++  if ((_state & STATE_INT_READY) != 0 || isReceivingPacket()) return;
+ 
+   doResetAGC();
+-  state = STATE_IDLE;   // trigger a startReceive()
++  _state = STATE_IDLE;   // trigger a startReceive()
+ 
+   // Reset noise floor sampling so it reconverges from scratch.
+   // Without this, a stuck _noise_floor of -120 makes the sampling threshold
+@@ -88,7 +110,7 @@ void RadioLibWrapper::resetAGC() {
+ }
+ 
+ void RadioLibWrapper::loop() {
+-  if (state == STATE_RX && _num_floor_samples < NUM_NOISE_FLOOR_SAMPLES) {
++  if (_state == STATE_RX && _num_floor_samples < NUM_NOISE_FLOOR_SAMPLES) {
+     if (!isReceivingPacket()) {
+       int rssi = getCurrentRSSI();
+       if (rssi < _noise_floor + SAMPLING_THRESHOLD) {  // only consider samples below current floor + sampling THRESHOLD
+@@ -115,19 +137,19 @@ void RadioLibWrapper::startRecv() {
+   #endif
+   int err = _radio->startReceive();
+   if (err == RADIOLIB_ERR_NONE) {
+-    state = STATE_RX;
++    _state = STATE_RX;
+   } else {
+     MESH_DEBUG_PRINTLN("RadioLibWrapper: error: startReceive(%d)", err);
+   }
+ }
+ 
+ bool RadioLibWrapper::isInRecvMode() const {
+-  return (state & ~STATE_INT_READY) == STATE_RX;
++  return (_state & ~STATE_INT_READY) == STATE_RX;
+ }
+ 
+ int RadioLibWrapper::recvRaw(uint8_t* bytes, int sz) {
+   int len = 0;
+-  if (state & STATE_INT_READY) {
++  if (_state & STATE_INT_READY) {
+     len = _radio->getPacketLength();
+     if (len > 0) {
+       if (len > sz) { len = sz; }
+@@ -142,16 +164,16 @@ int RadioLibWrapper::recvRaw(uint8_t* bytes, int sz) {
+       }
+     }
+     #if defined(USE_LR2021)
+-    state = STATE_RX;     // LR2021 stays in Rx after readData, calling startReceive while still in Rx throws -706 errors
++    _state = STATE_RX;     // LR2021 stays in Rx after readData, calling startReceive while still in Rx throws -706 errors
+     #else
+-    state = STATE_IDLE;   // need another startReceive()
++    _state = STATE_IDLE;   // need another startReceive()
+     #endif
+   }
+ 
+-  if (state != STATE_RX) {
++  if (_state != STATE_RX) {
+     int err = _radio->startReceive();
+     if (err == RADIOLIB_ERR_NONE) {
+-      state = STATE_RX;
++      _state = STATE_RX;
+     } else {
+       MESH_DEBUG_PRINTLN("RadioLibWrapper: error: startReceive(%d)", err);
+     }
+@@ -167,7 +189,7 @@ bool RadioLibWrapper::startSendRaw(const uint8_t* bytes, int len) {
+   _board->onBeforeTransmit();
+   int err = _radio->startTransmit((uint8_t *) bytes, len);
+   if (err == RADIOLIB_ERR_NONE) {
+-    state = STATE_TX_WAIT;
++    _state = STATE_TX_WAIT;
+     return true;
+   }
+   MESH_DEBUG_PRINTLN("RadioLibWrapper: error: startTransmit(%d)", err);
+@@ -177,8 +199,8 @@ bool RadioLibWrapper::startSendRaw(const uint8_t* bytes, int len) {
+ }
+ 
+ bool RadioLibWrapper::isSendComplete() {
+-  if (state & STATE_INT_READY) {
+-    state = STATE_IDLE;
++  if (_state & STATE_INT_READY) {
++    _state = STATE_IDLE;
+     n_sent++;
+     return true;
+   }
+@@ -188,7 +210,7 @@ bool RadioLibWrapper::isSendComplete() {
+ void RadioLibWrapper::onSendFinished() {
+   _radio->finishTransmit();
+   _board->onAfterTransmit();
+-  state = STATE_IDLE;
++  _state = STATE_IDLE;
+ }
+ 
+ int16_t RadioLibWrapper::performChannelScan() {
+@@ -205,7 +227,7 @@ bool RadioLibWrapper::isChannelActive() {
+     // scanChannel() triggers DIO interrupt (CAD done) which sets STATE_INT_READY
+     // via setFlag() ISR. Clear it before restarting RX so recvRaw() doesn't
+     // try to read a non-existent packet and count a spurious recv error.
+-    state = STATE_IDLE;
++    _state = STATE_IDLE;
+     startRecv();
+     if (result != RADIOLIB_CHANNEL_FREE) return true;
+   }
+diff --git a/src/helpers/radiolib/RadioLibWrappers.h b/src/helpers/radiolib/RadioLibWrappers.h
+index 77dd9311..e57f80cb 100644
+--- a/src/helpers/radiolib/RadioLibWrappers.h
++++ b/src/helpers/radiolib/RadioLibWrappers.h
+@@ -21,6 +21,9 @@ protected:
+   uint16_t _num_floor_samples;
+   int32_t _floor_sample_sum;
+   uint8_t _preamble_sf;
++  volatile uint8_t _state;   // per-instance RX/TX state (dual-radio builds run two wrappers)
++  int8_t _isr_slot;          // index into the ISR trampoline registry, -1 = unregistered
++  friend void radioLibWrapperSetFlag(int slot);
+ 
+   void idle();
+   void startRecv();
+@@ -29,7 +32,7 @@ protected:
+   virtual void doResetAGC();
+ 
+ public:
+-  RadioLibWrapper(PhysicalLayer& radio, mesh::MainBoard& board) : _radio(&radio), _board(&board), _preamble_sf(0) { n_recv = n_sent = 0; }
++  RadioLibWrapper(PhysicalLayer& radio, mesh::MainBoard& board) : _radio(&radio), _board(&board), _preamble_sf(0), _state(0), _isr_slot(-1) { n_recv = n_sent = 0; }
+ 
+   void begin() override;
+   virtual void powerOff() { _radio->sleep(); }
