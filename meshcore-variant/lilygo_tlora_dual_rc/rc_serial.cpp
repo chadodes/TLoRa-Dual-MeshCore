@@ -183,7 +183,7 @@ static void improvRpc(const uint8_t* d, uint8_t len) {
   } else if (cmd == 0x03) {    // device info
     const char* s[4] = {
       "MeshCore Repeater + Companion (T-LoRa Dual)",
-      "0.1.0",
+      "0.1.4",
       "ESP32-PICO-D4",
       gCompanion ? gCompanion->getNodeName() : "Multipass RC"
     };

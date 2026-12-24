@@ -196,10 +196,44 @@ index e0a145ca..cdea99c1 100644
    void begin();
    bool formatFileSystem();
 diff --git a/examples/companion_radio/MyMesh.cpp b/examples/companion_radio/MyMesh.cpp
-index f32ea67a..700870a7 100644
+index f32ea67a..327f1f3a 100644
 --- a/examples/companion_radio/MyMesh.cpp
 +++ b/examples/companion_radio/MyMesh.cpp
-@@ -897,9 +897,11 @@ uint32_t MyMesh::calcDirectTimeoutMillisFor(uint32_t pkt_airtime_millis, uint8_t
+@@ -6,6 +6,24 @@
+ #endif
+ #include <Mesh.h>
+ 
++#ifdef MESHTOY_RC
++// Repeater instance has no app/serial interface. MyMesh RX paths dereference
++// _serial unconditionally (logRxRaw crashed on first received packet,
++// 0.1.3), so give the repeater a no-op interface instead of NULL: every
++// _serial-> call site becomes safe without guarding ~70 dereferences.
++class NullSerialInterface : public BaseSerialInterface {
++public:
++  void enable() override {}
++  void disable() override {}
++  bool isEnabled() const override { return false; }
++  bool isConnected() const override { return false; }
++  bool isWriteBusy() const override { return false; }
++  size_t writeFrame(const uint8_t src[], size_t len) override { (void)src; return len; }
++  size_t checkRecvFrame(uint8_t dest[]) override { (void)dest; return 0; }
++};
++static NullSerialInterface nullSerialInterface;
++#endif
++
+ #define CMD_APP_START                 1
+ #define CMD_SEND_TXT_MSG              2
+ #define CMD_SEND_CHANNEL_TXT_MSG      3
+@@ -289,7 +307,7 @@ uint8_t MyMesh::getExtraAckTransmitCount() const {
+ }
+ 
+ void MyMesh::logRxRaw(float snr, float rssi, const uint8_t raw[], int len) {
+-  if (_serial->isConnected() && len + 3 <= MAX_FRAME_SIZE) {
++  if (_serial && _serial->isConnected() && len + 3 <= MAX_FRAME_SIZE) {
+     int i = 0;
+     out_frame[i++] = PUSH_CODE_LOG_RX_DATA;
+     out_frame[i++] = (int8_t)(snr * 4);
+@@ -897,9 +915,14 @@ uint32_t MyMesh::calcDirectTimeoutMillisFor(uint32_t pkt_airtime_millis, uint8_t
  
  void MyMesh::onSendTimeout() {}
  
@@ -210,10 +244,13 @@ index f32ea67a..700870a7 100644
 -      _serial(NULL), telemetry(MAX_PACKET_PAYLOAD - 4), _store(&store), _listener(NULL), _iter(0) {
 +      _serial(NULL), telemetry(MAX_PACKET_PAYLOAD - 4), _store(&store), _listener(NULL), _iter(0),
 +      _role(role), _drv(drv ? drv : &radio_driver), _nextAdvertMs(0), _nextFloodAdvertMs(0) {
++#ifdef MESHTOY_RC
++  if (_role == 1) _serial = &nullSerialInterface;  // repeater: no app interface
++#endif
    _iter_started = false;
    _cli_rescue = false;
    cli_command[0] = 0;
-@@ -932,7 +934,16 @@ MyMesh::MyMesh(mesh::Radio &radio, mesh::RNG &rng, mesh::RTCClock &rtc, SimpleMe
+@@ -932,7 +955,16 @@ MyMesh::MyMesh(mesh::Radio &radio, mesh::RNG &rng, mesh::RTCClock &rtc, SimpleMe
    _prefs.radio_fem_txgain = 0;
  #endif
    //_prefs.rx_delay_base = 10.0f;  enable once new algo fixed
@@ -230,7 +267,7 @@ index f32ea67a..700870a7 100644
  #if defined(USE_SX1262) || defined(USE_SX1268)
  #ifdef SX126X_RX_BOOSTED_GAIN
    _prefs.rx_boosted_gain = SX126X_RX_BOOSTED_GAIN;
-@@ -957,7 +968,11 @@ void MyMesh::begin() {
+@@ -957,7 +989,11 @@ void MyMesh::begin() {
  
  // if name is provided as a build flag, use that as default node name instead
  #ifdef ADVERT_NAME
@@ -242,7 +279,7 @@ index f32ea67a..700870a7 100644
  #else
    // use hex of first 4 bytes of identity public key as default node name
    char pub_key_hex[10];
-@@ -978,8 +993,18 @@ void MyMesh::begin() {
+@@ -978,8 +1014,18 @@ void MyMesh::begin() {
  
    // load persisted prefs
    _store->loadPrefs(_prefs);
@@ -261,7 +298,7 @@ index f32ea67a..700870a7 100644
  
    // sanitise bad pref values
    _prefs.rx_delay_base = constrain(_prefs.rx_delay_base, 0, 20.0f);
-@@ -997,19 +1022,31 @@ void MyMesh::begin() {
+@@ -997,19 +1043,31 @@ void MyMesh::begin() {
    _active_ble_pin = _prefs.ble_pin;
  
    resetContacts();
@@ -301,7 +338,7 @@ index f32ea67a..700870a7 100644
  }
  
  const char *MyMesh::getNodeName() {
-@@ -1083,15 +1120,15 @@ void MyMesh::handleCmdFrame(size_t len) {
+@@ -1083,15 +1141,15 @@ void MyMesh::handleCmdFrame(size_t len) {
      _iter_started = false; // stop any left-over ContactsIterator
      int i = 0;
      out_frame[i++] = RESP_CODE_SELF_INFO;
@@ -320,7 +357,7 @@ index f32ea67a..700870a7 100644
      memcpy(&out_frame[i], &lat, 4);
      i += 4;
      memcpy(&out_frame[i], &lon, 4);
-@@ -1271,8 +1308,12 @@ void MyMesh::handleCmdFrame(size_t len) {
+@@ -1271,8 +1329,12 @@ void MyMesh::handleCmdFrame(size_t len) {
        memcpy(&alt, &cmd_frame[9], 4); // for FUTURE support
      }
      if (lat <= 90 * 1E6 && lat >= -90 * 1E6 && lon <= 180 * 1E6 && lon >= -180 * 1E6) {
@@ -335,7 +372,7 @@ index f32ea67a..700870a7 100644
        savePrefs();
        writeOKFrame();
      } else {
-@@ -1296,11 +1337,7 @@ void MyMesh::handleCmdFrame(size_t len) {
+@@ -1296,11 +1358,7 @@ void MyMesh::handleCmdFrame(size_t len) {
      }
    } else if (cmd_frame[0] == CMD_SEND_SELF_ADVERT) {
      mesh::Packet* pkt;
@@ -348,7 +385,7 @@ index f32ea67a..700870a7 100644
      if (pkt) {
        if (len >= 2 && cmd_frame[1] == 1) { // optional param (1 = flood, 0 = zero hop)
          unsigned long delay_millis = 0;
-@@ -1380,11 +1417,7 @@ void MyMesh::handleCmdFrame(size_t len) {
+@@ -1380,11 +1438,7 @@ void MyMesh::handleCmdFrame(size_t len) {
      if (len < 1 + PUB_KEY_SIZE) {
        // export SELF
        mesh::Packet* pkt;
@@ -361,7 +398,7 @@ index f32ea67a..700870a7 100644
        if (pkt) {
          pkt->header |= ROUTE_TYPE_FLOOD; // would normally be sent in this mode
  
-@@ -1444,10 +1477,14 @@ void MyMesh::handleCmdFrame(size_t len) {
+@@ -1444,10 +1498,14 @@ void MyMesh::handleCmdFrame(size_t len) {
        _prefs.cr = cr;
        _prefs.freq = (float)freq / 1000.0;
        _prefs.bw = (float)bw / 1000.0;
@@ -377,7 +414,7 @@ index f32ea67a..700870a7 100644
        MESH_DEBUG_PRINTLN("OK: CMD_SET_RADIO_PARAMS: f=%d, bw=%d, sf=%d, cr=%d", freq, bw, (uint32_t)sf,
                           (uint32_t)cr);
  
-@@ -1464,7 +1501,7 @@ void MyMesh::handleCmdFrame(size_t len) {
+@@ -1464,7 +1522,7 @@ void MyMesh::handleCmdFrame(size_t len) {
      } else {
        _prefs.tx_power_dbm = power;
        savePrefs();
@@ -386,7 +423,7 @@ index f32ea67a..700870a7 100644
        writeOKFrame();
      }
    } else if (cmd_frame[0] == CMD_SET_TUNING_PARAMS) {
-@@ -1930,8 +1967,8 @@ void MyMesh::handleCmdFrame(size_t len) {
+@@ -1930,8 +1988,8 @@ void MyMesh::handleCmdFrame(size_t len) {
        out_frame[i++] = RESP_CODE_STATS;
        out_frame[i++] = STATS_TYPE_RADIO;
        int16_t noise_floor = (int16_t)_radio->getNoiseFloor();
@@ -397,7 +434,7 @@ index f32ea67a..700870a7 100644
        uint32_t tx_air_secs = getTotalAirTime() / 1000;
        uint32_t rx_air_secs = getReceiveAirTime() / 1000;
        memcpy(&out_frame[i], &noise_floor, 2); i += 2;
-@@ -1944,13 +1981,13 @@ void MyMesh::handleCmdFrame(size_t len) {
+@@ -1944,13 +2002,13 @@ void MyMesh::handleCmdFrame(size_t len) {
        int i = 0;
        out_frame[i++] = RESP_CODE_STATS;
        out_frame[i++] = STATS_TYPE_PACKETS;
@@ -414,7 +451,17 @@ index f32ea67a..700870a7 100644
        memcpy(&out_frame[i], &recv, 4); i += 4;
        memcpy(&out_frame[i], &sent, 4); i += 4;
        memcpy(&out_frame[i], &n_sent_flood, 4); i += 4;
-@@ -2418,11 +2455,43 @@ void MyMesh::loop() {
+@@ -2386,6 +2444,9 @@ void MyMesh::checkCLIRescueCmd() {
+ }
+ 
+ void MyMesh::checkSerialInterface() {
++#ifdef MESHTOY_RC
++  if (!_serial) return;
++#endif
+   size_t len = _serial->checkRecvFrame(cmd_frame);
+   if (len > 0) {
+     handleCmdFrame(len);
+@@ -2418,11 +2479,43 @@ void MyMesh::loop() {
    if (_cli_rescue) {
      checkCLIRescueCmd();
    } else {
@@ -458,7 +505,7 @@ index f32ea67a..700870a7 100644
  #endif
    }
  
-@@ -2433,19 +2502,52 @@ void MyMesh::loop() {
+@@ -2433,19 +2526,52 @@ void MyMesh::loop() {
    }
  }
  

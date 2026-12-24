@@ -44,7 +44,7 @@ static MyMesh* gRepeater = nullptr;
 static MyMesh* gCompanion = nullptr;
 void rcWebSetMeshes(MyMesh* repeater, MyMesh* companion) { gRepeater = repeater; gCompanion = companion; }
 
-#define FW_REV "0.1.0"
+#define FW_REV "0.1.4"
 
 const char *meshtoyMarker();  // meshtoy_marker.cpp - keeps the marker linked
 
@@ -337,6 +337,9 @@ static const char *const kSwitchPrefixes[] = {
     "multipass-proto:meshtastic rev:",
     "multipass-proto:meshcore rev:",
     "meshtoy:multipass-repeater-companion rev:",
+    "meshtoy:meshcore-companion rev:",
+    "meshtoy:meshtastic-scanner rev:",
+    "meshtoy:meshcore-scanner rev:",
 };
 
 static bool pSlotPartner = false, pStored = false;
@@ -346,7 +349,7 @@ static uint32_t pScanMs = 0;
 
 static void partnerScan(bool force)
 {
-  if (!force && pScanMs && millis() - pScanMs < 30000) return;
+  if (!force && pScanMs && pSlotPartner && millis() - pScanMs < 30000) return;
   pScanMs = millis();
   pSlotPartner = false;
   pStored = false;
@@ -483,6 +486,38 @@ static long jsonInt(const String &obj, const char *key)
   return v;
 }
 
+// Verbose catalog diagnostics: a bad cache/fetch should say what it
+// actually contains (size + first printable chars), not just fail.
+static String catalogHead(const String &s)
+{
+  String h;
+  for (size_t i = 0; i < s.length() && i < 40; i++) {
+    char c = s[i];
+    h += (c >= 32 && c < 127) ? c : '.';
+  }
+  return h;
+}
+static String catalogDiag(const char *what, const String &s)
+{
+  return String(what) + " (" + String(s.length()) + " B, starts: " +
+         catalogHead(s) + ")";
+}
+// Shared gate for fetched bodies (before caching) and the cached file.
+static bool catalogLooksValid(const String &s, String &why)
+{
+  if (s.length() < 100) why = catalogDiag("catalog too short/empty", s);
+  else if (s.indexOf("\"schema\":1") < 0 && s.indexOf("\"schema\": 1") < 0)
+    why = catalogDiag("unsupported catalog schema", s);
+  else if (s.indexOf(kProfileName) < 0)
+    why = catalogDiag("catalog targets a different partition profile", s);
+  else if (s.indexOf("\"toys\"") < 0)
+    why = catalogDiag("catalog has no toys list", s);
+  else if (!s.endsWith("}") && !s.endsWith("}\n"))
+    why = catalogDiag("catalog truncated (no closing brace)", s);
+  else return true;
+  return false;
+}
+
 static bool parseManifest()
 {
   gToyCount = 0;
@@ -494,20 +529,13 @@ static bool parseManifest()
   }
   String s = f.readString();
   f.close();
-  if (s.indexOf("\"schema\":1") < 0 && s.indexOf("\"schema\": 1") < 0) {
-    gManifestError = "unsupported catalog schema";
-    return false;
-  }
-  if (s.indexOf(kProfileName) < 0) {
-    gManifestError = "catalog targets a different partition profile";
+  String why;
+  if (!catalogLooksValid(s, why)) {
+    gManifestError = "cached " + why + " - try Refresh catalog";
     return false;
   }
   gManifestUpdated = jsonStr(s, "updated");
   int pos = s.indexOf("\"toys\"");
-  if (pos < 0) {
-    gManifestError = "catalog has no toys list";
-    return false;
-  }
   int i = pos;
   while (gToyCount < MAX_TOYS) {
     int open = s.indexOf('{', i);
@@ -532,7 +560,9 @@ static bool parseManifest()
     if (t.id.length() && t.url.length() && t.marker.length()) gToyCount++;
     i = close + 1;
   }
-  if (!gToyCount) gManifestError = "catalog parsed but lists no usable toys";
+  if (!gToyCount)
+    gManifestError = "cached " + catalogDiag("catalog lists no usable toys", s) +
+                     " - try Refresh catalog";
   return gToyCount > 0;
 }
 
@@ -786,6 +816,15 @@ static void handleToysRefresh()
   }
   String body = http.getString();
   http.end();
+  String why;
+  if (!catalogLooksValid(body, why)) {
+    // Never cache an unvalidated body over a good catalog.
+    webServer.send(502, "application/json",
+                   "{\"error\":\"" +
+                       jsonEscape("fetched catalog invalid, keeping previous cache: " + why) +
+                       "\"}");
+    return;
+  }
   File f = SPIFFS.open("/toys.tmp", "w");
   if (!f) {
     webServer.send(500, "application/json", "{\"error\":\"cannot cache the catalog\"}");
@@ -1273,13 +1312,15 @@ fetch("/switch",{method:"POST",headers:{"Content-Type":"application/x-www-form-u
 .catch(()=>({st:0,t:""}))
 .then(res=>{
 if(res.st>=400){var m="Switch failed (HTTP "+res.st+").";try{m=JSON.parse(res.t).error||m;}catch(e){}$("swmsg").textContent=m;return;}
-$("swmsg").textContent="Switch sent - waiting\u2026";
-var n=0,dn=false,iv=setInterval(()=>{
+$("swmsg").textContent="Switching \u2014 board rebooting into other slot; reload in ~15s.";
+var sig0="multipass-repeater-companion/"+(window.gOwnRev||""),t0=Date.now(),n=0,dn=false,last="";
+var iv=setInterval(()=>{
 n++;
 fetch("/json").then(r=>r.json()).then(j=>{
-if(dn){clearInterval(iv);$("swmsg").textContent="Switched - now running "+(j.toy||j.station||"the other firmware")+" rev "+(j.rev||"?")+". Reloading\u2026";setTimeout(()=>location.reload(),2500);}
-else if(n>=12){clearInterval(iv);$("swmsg").textContent="Switch did not take. Try again.";}
-}).catch(()=>{dn=true;if(n>=16){clearInterval(iv);$("swmsg").textContent="Device did not come back - check the serial console.";}});
+var sig=(j.toy||j.station||"")+"/"+(j.rev||""); last=sig;
+if(dn||(window.gOwnRev&&sig!==sig0)){clearInterval(iv);$("swmsg").textContent="Switched - now running "+(j.toy||j.station||"the other firmware")+" rev "+(j.rev||"?")+". Reloading\u2026";setTimeout(()=>location.reload(),2500);}
+else if(n>=40){clearInterval(iv);$("swmsg").textContent="Switch did not take after "+Math.round((Date.now()-t0)/1000)+"s - still answering as "+last+". Try again.";}
+}).catch(()=>{dn=true;if(n>=40){clearInterval(iv);$("swmsg").textContent="Device did not come back after "+Math.round((Date.now()-t0)/1000)+"s (last seen "+(last||"nothing")+"). Check power/serial; it may have switched and joined another network.";}});
 },1500);
 });
 }
@@ -1390,7 +1431,7 @@ void meshtoyWebBegin()
   webServer.on("/", handleRoot);
   webServer.on("/json", handleJson);
   webServer.on("/unlock", HTTP_POST, handleUnlock);
-  webServer.on("/settings", handleSettings);
+  webServer.on("/settings", HTTP_GET, handleSettings);
   webServer.on("/settings", HTTP_POST, handleSettingsSave);
   const char* hdrs[] = {"Cookie"};
   webServer.collectHeaders(hdrs, 1);

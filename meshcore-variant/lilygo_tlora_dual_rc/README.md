@@ -1,4 +1,4 @@
-# MeshCore Repeater + Companion (MeshToy) — v0.1.0
+# MeshCore Repeater + Companion (MeshToy) — v0.1.4
 
 Two independent MeshCore nodes on one LilyGO T-LoRa Dual board.
 **No forwarding/bridging between the radios.**
@@ -38,14 +38,14 @@ other MeshToys.
 
 ## Bins
 
-- `multipass-repeater-companion-v0.1.0-app.bin` — 1,291,024 B,
-  SHA-256 59efd12b6a9e549f9651fefaacd4042855dd98a94b87f9eb39973596d69c5292
-  (OTA / app-slot flash; headroom 8,976 B under the 1,300,000 B cap)
-- `multipass-repeater-companion-v0.1.0-factory.bin` — 1,356,560 B,
-  SHA-256 c386c0412e3f44b15d0fb599ee5e362fa4bbb8833aaf07ac64451a7fa631c6f3
+- `multipass-repeater-companion-v0.1.4-app.bin` — 1,293,248 B,
+  SHA-256 96513a5db85e78cac15a9dedf6485cfafdf1ce37efc3b55ebed36480f52995cf
+  (OTA / app-slot flash; headroom 6,752 B under the 1,300,000 B cap)
+- `multipass-repeater-companion-v0.1.4.bin` — 1,358,784 B,
+  SHA-256 fca51268afb5ce5a7db97c0976661393214dcea150e889163071e5057e2da52c
   (flash at 0x0; wipes NVS — Wi-Fi, settings, identities)
 
-Marker `meshtoy:multipass-repeater-companion rev:0.1.0` (once).
+Marker `meshtoy:multipass-repeater-companion rev:0.1.4` (once).
 Partitions identical to other MeshToys (partitions.bin MD5
 a039c66cd3488176037b616b7595fe72).
 
