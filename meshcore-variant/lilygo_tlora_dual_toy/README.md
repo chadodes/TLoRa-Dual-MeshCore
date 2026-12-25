@@ -15,6 +15,16 @@ with the changes below. The companion protocol runs over Wi-Fi on TCP
 port 5000, exactly as stock; the MeshCore phone/desktop apps talk to it
 the usual way.
 
+**Get the board:** [T-LoRa Dual at LilyGO](https://www.lilygo.cc/3cbm9h) — *affiliate link: buying through it supports this project at no extra cost to you.*
+
+**Board docs:** [LilyGO T-LoRa Dual wiki](https://wiki.lilygo.cc/products/t-lora-series/t-lora-dual/) — official pinout, specs, and schematic.
+
+<!-- TODO screenshot: docs/images/marketplace-switch.png — marketplace / Switch card at meshtoy.local -->
+![MeshToys marketplace and Switch](docs/images/marketplace-switch.png)
+
+<!-- TODO screenshot: docs/images/app-tcp5000.png — MeshCore app connected over Wi-Fi TCP 5000 -->
+![MeshCore app connected over TCP 5000](docs/images/app-tcp5000.png)
+
 ## Files
 
 | File | Size | SHA-256 |
@@ -23,7 +33,7 @@ the usual way.
 | `meshcore-companion-v0.1.5.bin` (factory) | 1,365,488 B | `3b5a66005bdc8e09a3f8c26ffd4591bd38116224ed3c2362bd4c97238a5fb58c` |
 
 The app image fits the 1,310,720 B toy slot and is also under the
-1,300,000 B cap the bases' download verifier enforces — by 96 B, so
+1,300,000 B cap the bases' download verifier enforces — by 128 B, so
 the page copy in the web module is kept deliberately tight. The
 generated `partitions.bin` hashes to MD5
 `a039c66cd3488176037b616b7595fe72` — the `tlora-dual-1280` profile.
@@ -44,11 +54,15 @@ generated `partitions.bin` hashes to MD5
   urlencoded bodies — the ESP32 web server's multipart parser
   intermittently choked on desktop Chrome's FormData bodies,
   silently killing the request (the switch button most visibly).
-- **Honest Switch verdict:** the page now watches for the
-  device to go down and come back before claiming a switch;
-  a switch that doesn't take says so, with the server's real
-  error when there is one. The refresh failure label no longer
-  blames "(needs internet)" for every failure.
+- **Switch verdict:** the page watches for the device to go
+  down and come back before claiming a switch, and surfaces the
+  server's real error when there is one. Known limitation: on a
+  fast reboot the check can report a false failure even though
+  the switch took — fixing that needs a size trade this build
+  doesn't have room for yet, so treat a failure verdict right
+  after a quick reboot with suspicion and reload the page. The
+  refresh failure label no longer blames "(needs internet)" for
+  every failure.
 - **Auto-reload after a switch:** once the page confirms
   the other firmware is up, it reloads itself into the new
   interface (fixed 2.5 s beat — no countdown, to save bytes).
@@ -185,6 +199,11 @@ queue 32, USA/Canada preset 910.525 MHz / BW 62.5 / SF7 / CR5, TX
 
 ## First boot / Wi-Fi provisioning
 
+**There is no Improv provisioning in this toy** (unlike its sibling
+toys and the base stations, which have it — it did not fit here).
+Wi-Fi comes from credential adoption/escrow, the MeshCore app, or
+the serial text CLI below.
+
 Credentials are **not** compiled in — same as stock. In the usual
 case (a board that has run one of the Multipass stations, or any
 firmware that filled the MeshToys escrow) there is nothing to do: the
@@ -235,6 +254,9 @@ out-of-catalog builds and recovery. JSON endpoints: `/json`, `/toys`.
 
 ## Known v1 simplifications
 
+- **No Improv** — Wi-Fi provisioning is via the app, credential
+  escrow/adoption, or the serial CLI (siblings have Improv; this
+  build has no room for it).
 - **No BLE** (see above) — Wi-Fi is the only companion transport, and
   the only way a host app can reach the companion: the serial port is
   a text CLI in this build, not the binary companion interface.
@@ -243,6 +265,18 @@ out-of-catalog builds and recovery. JSON endpoints: `/json`, `/toys`.
 - The web interface starts only when the companion's Wi-Fi connects;
   with Wi-Fi unconfigured or disabled there is no web page (the
   serial text CLI still works).
+
+## Related toys
+
+- **[Multipass Repeater + Companion (MeshCore)](https://github.com/chadodes/TLoRa-Dual-MeshCore/releases)** —
+  the two-radios-at-once sibling: Radio 1 is a repeater node,
+  Radio 2 is a companion like this one, sharing the same companion
+  identity/contacts files, so switching between the two toys keeps
+  them. It does have Improv provisioning and a dashboard by IP.
+- **[MeshToys](https://github.com/chadodes/MeshToys)** — the
+  catalog/marketplace this toy installs from and switches through.
+- Base stations: [Multipass Relay Station (Meshtastic)](https://github.com/chadodes/MultiPassRelayStation-MT)
+  and [Multipass Relay Station (MeshCore)](https://github.com/chadodes/MultiPassRelayStation-MC).
 
 ## Building
 

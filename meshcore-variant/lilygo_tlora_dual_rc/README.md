@@ -16,6 +16,13 @@ lat/lon. Companion identity/contacts/channels use the same SPIFFS
 files as the MeshCore Companion toy, so they survive switching/OTA.
 Repeater files are `/rep_*` in the same SPIFFS. Settings survive OTA.
 
+**Get the board:** [T-LoRa Dual at LilyGO](https://www.lilygo.cc/3cbm9h) — *affiliate link: buying through it supports this project at no extra cost to you.*
+
+**Board docs:** [LilyGO T-LoRa Dual wiki](https://wiki.lilygo.cc/products/t-lora-series/t-lora-dual/) — official pinout, specs, and schematic.
+
+<!-- TODO screenshot: docs/images/both-radios-status.png — dashboard status cards for both radios -->
+![Both-radio status](docs/images/both-radios-status.png)
+
 ## Dashboard
 
 `http://<board-ip>/` (no mDNS in this toy — it did not fit; use the IP
@@ -23,6 +30,16 @@ from the Improv result, serial log, or your router). Status cards for
 both radios, PIN-gated settings (default PIN 1234): per-radio name,
 profile (32 regional presets), TX power -9..+22 dBm, lat/lon and
 location-share toggle. Marketplace/switching and OTA upload retained.
+Catalog downloads are validated before they are cached (with verbose
+errors when a download or check fails, since v0.1.2), and a switch is
+verified before the page claims it took (v0.1.3). v0.1.4 fixes an RX
+crash.
+
+<!-- TODO screenshot: docs/images/settings.png — PIN-gated per-radio settings -->
+![Settings](docs/images/settings.png)
+
+<!-- TODO screenshot: docs/images/map-advert.png — repeater advert with location on the map -->
+![Repeater map advert](docs/images/map-advert.png)
 
 Do not transmit on 433/868 MHz profiles into the 915 MHz antenna path.
 On serial-adapter power keep TX at 11 dBm or lower; 22 dBm needs a
@@ -57,6 +74,10 @@ repeat enabled and repeater adverts, not the `simple_repeater` app.
 Contacts capped at 80, group channels 8, offline queue 16. The two
 radios never transmit simultaneously (TX mutex defers via CAD retry).
 
+Published 2026-12-24 as a MeshToys catalog toy — see the
+[MeshToys catalog](https://github.com/chadodes/MeshToys) and the
+[releases](https://github.com/chadodes/TLoRa-Dual-MeshCore/releases)
+(companion sibling: the MeshCore Companion toy in the same repo).
+
 Source: MeshCore tree, env `LilyGO_TLoRa_Dual_repeater_companion_toy`,
-variant `variants/lilygo_tlora_dual_rc/`. Unpublished — build/verify
-only until Chad says publish.
+variant `variants/lilygo_tlora_dual_rc/`.
