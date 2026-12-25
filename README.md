@@ -17,6 +17,22 @@ on the actual board, not assumed from datasheets.
 **Web flasher** (flash from the browser, no toolchain):
 https://chadodes.github.io/TLoRa-Dual-MeshCore/
 
+## Screenshots
+
+The [Repeater + Companion toy](meshcore-variant/lilygo_tlora_dual_rc/README.md)
+— two MeshCore nodes on one board, repeater on Radio 1 and a Wi-Fi
+companion on Radio 2:
+
+[![Repeater + Companion dashboard — both radio cards](meshcore-variant/lilygo_tlora_dual_rc/docs/images/both-radios-status.png)](meshcore-variant/lilygo_tlora_dual_rc/README.md)
+
+[![MeshToys marketplace in the dashboard — switch firmware on-device](meshcore-variant/lilygo_tlora_dual_rc/docs/images/marketplace.png)](meshcore-variant/lilygo_tlora_dual_rc/README.md)
+
+More variants: the [MeshCore Companion toy](meshcore-variant/lilygo_tlora_dual_toy/README.md)
+(stock companion over Wi-Fi TCP 5000 with the radio 1/2 antenna switcher)
+and the base [lilygo_tlora_dual](meshcore-variant/lilygo_tlora_dual/) port.
+All of them are also in the [MeshToys catalog](https://github.com/chadodes/MeshToys)
+alongside the Meshtastic/MeshCore relay stations and scanners.
+
 ## The board
 
 ![T-LoRa Dual — front and back](images/tlora-dual-front-back.jpg)
