@@ -20,7 +20,6 @@ Repeater files are `/rep_*` in the same SPIFFS. Settings survive OTA.
 
 **Board docs:** [LilyGO T-LoRa Dual wiki](https://wiki.lilygo.cc/products/t-lora-series/t-lora-dual/) — official pinout, specs, and schematic.
 
-<!-- TODO screenshot: docs/images/both-radios-status.png — dashboard status cards for both radios -->
 ![Both-radio status](docs/images/both-radios-status.png)
 
 ## Dashboard
@@ -35,11 +34,12 @@ errors when a download or check fails, since v0.1.2), and a switch is
 verified before the page claims it took (v0.1.3). v0.1.4 fixes an RX
 crash.
 
-<!-- TODO screenshot: docs/images/settings.png — PIN-gated per-radio settings -->
 ![Settings](docs/images/settings.png)
 
 <!-- TODO screenshot: docs/images/map-advert.png — repeater advert with location on the map -->
 ![Repeater map advert](docs/images/map-advert.png)
+
+![The MeshToys marketplace card in the dashboard](docs/images/marketplace.png)
 
 Do not transmit on 433/868 MHz profiles into the 915 MHz antenna path.
 On serial-adapter power keep TX at 11 dBm or lower; 22 dBm needs a
