@@ -44,7 +44,7 @@ static MyMesh* gRepeater = nullptr;
 static MyMesh* gCompanion = nullptr;
 void rcWebSetMeshes(MyMesh* repeater, MyMesh* companion) { gRepeater = repeater; gCompanion = companion; }
 
-#define FW_REV "0.1.4"
+#define FW_REV "0.1.5"
 
 const char *meshtoyMarker();  // meshtoy_marker.cpp - keeps the marker linked
 
@@ -1399,6 +1399,7 @@ try{ const r=await mpPost("/unlock",{pin:$("pin").value});
 if(r.ok){ $("lockmsg").textContent=""; loadSettings(); } else $("lockmsg").textContent=r.error||"Wrong PIN";
 }catch(e){ $("lockmsg").textContent="Request failed."; }
 };
+$("pin").onkeydown=function(e){ if(e.key==="Enter") $("unlockbtn").click(); };
 $("savebtn").onclick=async function(){
 const o={newpin:$("newpin").value};
 ["r_","c_"].forEach(function(pfx){

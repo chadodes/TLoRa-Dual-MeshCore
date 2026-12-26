@@ -1,4 +1,4 @@
-# MeshCore Repeater + Companion (MeshToy) — v0.1.4
+# MeshCore Repeater + Companion (MeshToy) — v0.1.5
 
 Two independent MeshCore nodes on one LilyGO T-LoRa Dual board.
 **No forwarding/bridging between the radios.**
@@ -32,7 +32,7 @@ location-share toggle. Marketplace/switching and OTA upload retained.
 Catalog downloads are validated before they are cached (with verbose
 errors when a download or check fails, since v0.1.2), and a switch is
 verified before the page claims it took (v0.1.3). v0.1.4 fixes an RX
-crash.
+crash. v0.1.5 makes Enter submit the PIN unlock in the dashboard.
 
 ![Settings](docs/images/settings.png)
 
@@ -55,14 +55,14 @@ other MeshToys.
 
 ## Bins
 
-- `multipass-repeater-companion-v0.1.4-app.bin` — 1,293,248 B,
-  SHA-256 96513a5db85e78cac15a9dedf6485cfafdf1ce37efc3b55ebed36480f52995cf
-  (OTA / app-slot flash; headroom 6,752 B under the 1,300,000 B cap)
-- `multipass-repeater-companion-v0.1.4.bin` — 1,358,784 B,
-  SHA-256 fca51268afb5ce5a7db97c0976661393214dcea150e889163071e5057e2da52c
+- `multipass-repeater-companion-v0.1.5-app.bin` — 1,293,328 B,
+  SHA-256 1368f05d0e3e76c75c4da4ab9c5df20f932587d115fd37041f868ba16869c7e2
+  (OTA / app-slot flash; headroom 6,672 B under the 1,300,000 B cap)
+- `multipass-repeater-companion-v0.1.5.bin` — 1,358,864 B,
+  SHA-256 83bd0326fe2c9f64a08f65a4adaa5bd9f29f0650658dc7fe598a4eb8b2794843
   (flash at 0x0; wipes NVS — Wi-Fi, settings, identities)
 
-Marker `meshtoy:multipass-repeater-companion rev:0.1.4` (once).
+Marker `meshtoy:multipass-repeater-companion rev:0.1.5` (once).
 Partitions identical to other MeshToys (partitions.bin MD5
 a039c66cd3488176037b616b7595fe72).
 
