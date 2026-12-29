@@ -9,6 +9,8 @@
 // sets the "meshtoy" hostname, starts mDNS (meshtoy.local) and the web
 // server. meshtoyWebLoop() services HTTP clients, the marketplace
 // download state machine and the deferred reboot after a Switch.
+class MyMesh;
+void meshtoyWebSetMesh(MyMesh* mesh);   // companion prefs (auto-advert setting)
 void meshtoyWebBegin();
 void meshtoyWebLoop();
 

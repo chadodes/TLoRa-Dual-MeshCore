@@ -1,4 +1,4 @@
-# MeshCore Repeater + Companion (MeshToy) — v0.2.2
+# MeshCore Repeater + Companion (MeshToy) — v0.2.3
 
 Two independent MeshCore nodes on one LilyGO T-LoRa Dual board.
 **No forwarding/bridging between the radios.**
@@ -43,7 +43,9 @@ timeout message) that left the page stuck at "starting…". v0.2.2
 PIN-gates `/flash`, `/flash-upload` and `/switch` behind the same
 unlocked session as settings (unauthenticated requests get 401;
 unlock on the dashboard first), and labels Radio 1 "Repeater / Bot"
-in settings.
+in settings. v0.2.3 adds companion automatic adverts (below) and
+builds with `-fno-exceptions -fno-rtti` (~68 KB smaller; needs a
+board soak before publishing).
 
 ![Settings](docs/images/settings.png)
 
@@ -55,6 +57,13 @@ in settings.
 Do not transmit on 433/868 MHz profiles into the 915 MHz antenna path.
 On serial-adapter power keep TX at 11 dBm or lower; 22 dBm needs a
 real 5 V supply. Antennas before power.
+
+**Automatic adverts (companion):** dashboard checkbox + interval
+minutes (default off, 60 min, clamped 5-1440), persisted in the
+companion prefs — the same store the other companion toys share, so
+the setting follows the companion identity across a switch. When on:
+first flood advert ~1 min after boot/enable, then every interval;
+location included per the location-share setting.
 
 ## Repeater admin + bot (v0.2.0)
 
@@ -97,14 +106,15 @@ other MeshToys.
 
 ## Bins
 
-- `multipass-repeater-companion-v0.2.2-app.bin` — 1,299,936 B,
-  SHA-256 8baa3128fbf055d6700c11f878fb806f07d8574ceb6349a0b7483ff806de3f0a
-  (OTA / app-slot flash; headroom 64 B under the 1,300,000 B cap)
-- `multipass-repeater-companion-v0.2.2.bin` — 1,365,472 B,
-  SHA-256 efce3374c1d3ef90c7c10d18e2c87f68aedd4848502775117a9b10937b655f3e
+- `multipass-repeater-companion-v0.2.3-app.bin` — 1,234,448 B,
+  SHA-256 b33c4d875bb340bc6df52067b803e9d311d9c5ec27ed9bc9b469ec6cdd5b4381
+  (OTA / app-slot flash; headroom 65,552 B under the 1,300,000 B cap)
+- `multipass-repeater-companion-v0.2.3.bin` — 1,299,984 B,
+  SHA-256 3569030442da2a13a433d87dee884bd93bfdea3baf1b00b152ec52ac9e2f4423
   (flash at 0x0; wipes NVS — Wi-Fi, settings, identities)
 
-Marker `meshtoy:multipass-repeater-companion rev:0.2.2` (once).
+Marker `meshtoy:multipass-repeater-companion rev:0.2.3` (once).
+Unpublished — board test first.
 Partitions identical to other MeshToys (partitions.bin MD5
 a039c66cd3488176037b616b7595fe72).
 

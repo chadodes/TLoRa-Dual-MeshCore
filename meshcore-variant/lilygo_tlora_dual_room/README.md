@@ -1,4 +1,4 @@
-# MeshCore Room Server + Companion (MeshToy) — v0.1.3
+# MeshCore Room Server + Companion (MeshToy) — v0.1.4
 
 Two independent MeshCore nodes on one LilyGO T-LoRa Dual board.
 **No forwarding/bridging between the radios.**
@@ -52,6 +52,15 @@ profile (32 regional presets), TX power -9..+22 dBm, lat/lon,
 location-share toggle, room admin/guest passwords.
 Marketplace/switching and OTA upload retained.
 
+**Automatic adverts (companion):** dashboard checkbox + interval
+minutes (default off, 60 min, clamped 5-1440), persisted in the
+companion prefs — the same store the other companion toys share, so
+the setting follows the companion identity across a switch. When on:
+first flood advert ~1 min after boot/enable, then every interval;
+location included per the location-share setting.
+v0.1.4 also builds with `-fno-exceptions -fno-rtti` (~68 KB
+smaller; needs a board soak before publishing).
+
 <!-- TODO screenshot: docs/images/settings.png — PIN-gated per-radio + room password settings -->
 ![Settings](docs/images/settings.png)
 
@@ -72,17 +81,17 @@ other MeshToys.
 
 ## Bins
 
-- `multipass-room-companion-v0.1.3-app.bin` — 1,298,464 B,
-  SHA-256 995dacc1b5dc5d652001310d2e72996bde6cd6664c4271ec3550db1e51080c0c
-  (OTA / app-slot flash; headroom 1,536 B under the 1,300,000 B cap)
-- `multipass-room-companion-v0.1.3.bin` — 1,364,000 B,
-  SHA-256 e7691df70b330be9ff7608940daddff87718f2d6ba50b9808f12d4b843010af9
+- `multipass-room-companion-v0.1.4-app.bin` — 1,233,296 B,
+  SHA-256 062519603e5c4f0690845de0492ceec2cac306574ffbbfb959005cce70ea906b
+  (OTA / app-slot flash; headroom 66,704 B under the 1,300,000 B cap)
+- `multipass-room-companion-v0.1.4.bin` — 1,298,832 B,
+  SHA-256 189d6df49cdb8f5739c054b91b0be1f3cd332a4677dc30bff26c0e9e7b53d3a1
   (flash at 0x0; wipes NVS — Wi-Fi, settings, identities)
 
-Marker `meshtoy:multipass-room-companion rev:0.1.3` (once).
-v0.1.3 is a rev-string fix only (dashboard/Improv still said 0.1.0);
-marker, dashboard, Improv and CLI `ver` now derive from one define
-(`variants/lilygo_tlora_dual_room/meshtoy_rev.h`).
+Marker `meshtoy:multipass-room-companion rev:0.1.4` (once).
+Unpublished — board test first. (v0.1.3 was a rev-string fix only;
+marker, dashboard, Improv and CLI `ver` derive from one define,
+`variants/lilygo_tlora_dual_room/meshtoy_rev.h`.)
 Partitions identical to other MeshToys (partitions.bin MD5
 a039c66cd3488176037b616b7595fe72).
 

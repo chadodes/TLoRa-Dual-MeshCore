@@ -37,12 +37,15 @@
 #include "mbedtls/sha256.h"
 
 #include "meshtoy_web.h"
+#include <MyMesh.h>
 
-#define FW_REV "0.1.5"
+#define FW_REV "0.1.6"
 
 const char *meshtoyMarker();  // meshtoy_marker.cpp - keeps the marker linked
 
 static WebServer webServer(80);
+static MyMesh* gMesh = nullptr;
+void meshtoyWebSetMesh(MyMesh* m) { gMesh = m; }
 static bool webStarted = false;
 static uint32_t gRebootDueMs = 0;
 
@@ -291,7 +294,7 @@ void meshtoyEscrowMirror(const char *ssid, const char *pass)
   if (curS != ssid || curP != (pass ? pass : "")) {
     p.putString("wssid", ssid);
     p.putString("wpass", pass ? pass : "");
-    Serial.println("MeshToy companion: WiFi creds mirrored to escrow");
+    Serial.println("WiFi creds escrowed");
   }
   p.end();
 }
@@ -970,6 +973,16 @@ static void handleEscrow()
   webServer.send(200, "application/json", "{\"ok\":true}");
 }
 
+static void handleAutoAdv() {
+  if (gMesh && webServer.hasArg("aa")) {
+    NodePrefs* p = gMesh->getNodePrefs();
+    p->auto_advert = webServer.arg("aa") == "1" ? 1 : 0;
+    p->auto_advert_min = constrain(webServer.arg("aam").toInt(), 5, 1440);
+    gMesh->savePrefs();
+  }
+  webServer.send(200, "application/json", "{\"ok\":true}");
+}
+
 static void handleJson()
 {
   String j = "{";
@@ -993,6 +1006,8 @@ static void handleJson()
   j += "\"ota\":{\"slot\":\"" + String(run ? run->label : "?") +
        "\",\"otherValid\":" + String(otherSlotValid() ? "true" : "false") +
        "},";
+  if (gMesh) j += "\"aa\":" + String(gMesh->getNodePrefs()->auto_advert) +
+                   ",\"aam\":" + String(gMesh->getNodePrefs()->auto_advert_min) + ",";
   partnerScan(false);
   j += "\"partner\":{\"slotPartner\":" +
        String(pSlotPartner ? "true" : "false") + ",\"slotRev\":\"" + pSlotRev +
@@ -1037,6 +1052,14 @@ a{color:var(--cyan)}
 <span class="pill" id="stLine">starting&hellip;</span></header>
 
 <section class="card">
+<h2>Automatic adverts</h2>
+<div class="row"><label class="ex"><input id="aa" type="checkbox"> Automatic adverts every
+<input id="aam" type="number" min="5" max="1440" value="60" style="width:70px"> min</label>
+<button id="aasave" class="btn">Save</button><span id="aamsg" class="ex"></span></div>
+<p class="ex">Flood advert with location per app location-share setting; first ~1 min after boot/enable.</p>
+</section>
+
+<section class="card">
 <h2>Firmware switch</h2>
 <p class="ex" id="swinfo">&mdash;</p>
 <div class="row"><button id="swbtn" class="btn">Switch</button><span id="swmsg" class="ex"></span></div>
@@ -1079,6 +1102,7 @@ if(p.slotPartner) t="Other slot: MeshToys firmware rev "+(p.slotRev||"?")+". Swi
 else if(p.slotValid) t="Other slot: unmarked firmware. Switch boots it.";
 else t="Nothing to switch to yet - download a toy below.";
 $("swinfo").textContent=t;
+if(j.aa!=null&&!window.aaSet){window.aaSet=1;$("aa").checked=!!j.aa;$("aam").value=j.aam||60;}
 }).catch(function(){});
 }
 let gPending=null;
@@ -1142,7 +1166,7 @@ d.style.cssText="border:1px solid var(--line);border-radius:10px;padding:10px 12
 const h=document.createElement("div");
 const nm=document.createElement("b"); nm.textContent=t.name+" v"+t.version+" \u00B7 "+(t.size/1024).toFixed(0)+" KB"; h.appendChild(nm);
 const st=document.createElement("span"); st.style.cssText="float:right;font-weight:700";
-if(t.status==="running"){ st.textContent="Running now"+(t.update?" \u00B7 update v"+t.version:""); st.style.color="var(--lime)"; }
+if(t.status==="running"){ st.textContent=t.update?"Running \u00B7 update v"+t.version+" available":"Running now \u00B7 up to date"; st.style.color="var(--lime)"; }
 else if(t.status==="installed"){ st.textContent="In the other slot (rev "+t.installedRev+")"+(t.update?" \u00B7 update v"+t.version:""); st.style.color="var(--cyan)"; }
 else { st.textContent="Not installed"; st.style.color="var(--mut)"; }
 h.appendChild(st); d.appendChild(h);
@@ -1162,6 +1186,7 @@ else if(dl.state==="done"){ if(gAutoSwitch){ gAutoSwitch=false; $("mpmsg").textC
 }
 async function dlToy(id){ $("mpmsg").textContent="Starting download\u2026"; try{ const r=await mpPost("/toy-download",{id:id}); if(r.ok){ if(!mpTimer) mpTimer=setInterval(loadToys,2000); loadToys(); } else $("mpmsg").textContent=r.error||"Could not start the download."; }catch(e){ $("mpmsg").textContent="Request failed."; } }
 $("mprefresh").onclick=async function(){ $("mpmsg").textContent="Fetching catalog\u2026"; try{ const r=await mpPost("/toys-refresh",{}); if(r.ok){ $("mpmsg").textContent="Catalog refreshed."; loadToys(); } else $("mpmsg").textContent=r.error||"Refresh failed."; }catch(e){ $("mpmsg").textContent="Request failed. Try again."; } };
+$("aasave").onclick=async function(){try{const r=await mpPost("/autoadv",{aa:$("aa").checked?"1":"0",aam:$("aam").value});$("aamsg").textContent=r.ok?"Saved.":"Save failed.";}catch(e){$("aamsg").textContent="Request failed.";}};
 poll(); loadToys(); setInterval(poll,5000);
 </script>
 </body></html>)PAGE";
@@ -1183,6 +1208,7 @@ void meshtoyWebBegin()
   }
   webServer.on("/", handleRoot);
   webServer.on("/json", handleJson);
+  webServer.on("/autoadv", HTTP_POST, handleAutoAdv);
   webServer.on("/toys", handleToys);
   webServer.on("/toys-refresh", HTTP_POST, handleToysRefresh);
   webServer.on("/toy-download", HTTP_POST, handleToyDownload);
@@ -1196,7 +1222,7 @@ void meshtoyWebBegin()
   // "request handler not found" dozens of times a second.
   webServer.onNotFound([]() { webServer.send(404, "text/plain", ""); });
   webServer.begin();
-  Serial.println("DEBUG: MeshToys web at http://meshtoy.local");
+  Serial.println("MeshToys web: meshtoy.local");
 }
 
 void meshtoyWebLoop()

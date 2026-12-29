@@ -1061,6 +1061,7 @@ static String radioJson(MyMesh* m, const char* role) {
   j += ",\"tx\":" + String(p->tx_power_dbm);
   j += ",\"lat\":" + String(p->node_lat, 7) + ",\"lon\":" + String(p->node_lon, 7);
   j += ",\"locShare\":" + String(p->advert_loc_policy != 0 ? "true" : "false");
+  j += ",\"aa\":" + String(p->auto_advert) + ",\"aam\":" + String(p->auto_advert_min);
   j += ",\"repeat\":" + String(p->isRepeatEn() ? "true" : "false");
   j += ",\"rssi\":" + String((int)m->drv()->getLastRSSI());
   j += ",\"snr\":" + String(m->drv()->getLastSNR(), 1);
@@ -1137,6 +1138,10 @@ static bool applyRoleSettings(MyMesh* m, const char* pfx) {
   if (lat.length()) p->node_lat = lat.toDouble();
   if (lon.length()) p->node_lon = lon.toDouble();
   p->advert_loc_policy = webServer.arg(String(pfx) + "loc") == "1" ? 1 : 0;
+  if (webServer.hasArg(String(pfx) + "aa")) {
+    p->auto_advert = webServer.arg(String(pfx) + "aa") == "1" ? 1 : 0;
+    p->auto_advert_min = constrain(webServer.arg(String(pfx) + "aam").toInt(), 5, 1440);
+  }
   m->savePrefs();
   m->applyRadioPrefs();
   return true;
@@ -1399,7 +1404,8 @@ return '<h3 style="margin:12px 0 6px">'+title+'</h3><div class="row">'
 +'<label class="ex">TX dBm <input id="'+pfx+'tx" type="number" min="-9" max="22" value="'+r.tx+'" style="width:70px"></label></div>'
 +'<div class="row" style="margin-top:8px"><input id="'+pfx+'lat" value="'+r.lat+'" placeholder="Latitude">'
 +'<input id="'+pfx+'lon" value="'+r.lon+'" placeholder="Longitude">'
-+'<label class="ex"><input id="'+pfx+'loc" type="checkbox"'+(r.locShare?' checked':'')+'> share location in adverts</label></div>';
++'<label class="ex"><input id="'+pfx+'loc" type="checkbox"'+(r.locShare?' checked':'')+'> share location in adverts</label></div>'
++(pfx=="c_"?'<div class="row" style="margin-top:8px"><label class="ex"><input id="c_aa" type="checkbox"'+(r.aa?' checked':'')+'> Automatic adverts every <input id="c_aam" type="number" min="5" max="1440" value="'+(r.aam||60)+'" style="width:70px"> min</label></div>':"");
 }
 async function loadSettings(){
 try{ const j=await (await fetch("/settings")).json();
@@ -1422,6 +1428,7 @@ const o={newpin:$("newpin").value,adminpw:$("adminpw").value,guestpw:$("guestpw"
 o[pfx+"name"]=$(pfx+"name").value; o[pfx+"profile"]=$(pfx+"profile").value;
 o[pfx+"tx"]=$(pfx+"tx").value; o[pfx+"lat"]=$(pfx+"lat").value; o[pfx+"lon"]=$(pfx+"lon").value;
 o[pfx+"loc"]=$(pfx+"loc").checked?"1":"0";
+if($(pfx+"aa")){o[pfx+"aa"]=$(pfx+"aa").checked?"1":"0";o[pfx+"aam"]=$(pfx+"aam").value;}
 });
 try{ const r=await mpPost("/settings",o);
 $("setmsg").textContent=r.ok?"Saved.":"Save failed: "+(r.error||"");

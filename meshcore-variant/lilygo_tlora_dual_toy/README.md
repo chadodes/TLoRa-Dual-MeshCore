@@ -1,9 +1,9 @@
-# MeshCore Companion — MeshToys toy v0.1.5
+# MeshCore Companion — MeshToys toy v0.1.6
 
 A fully functional MeshCore **companion** node for the LilyGO T-LoRa Dual,
 packaged as a [MeshToys](https://github.com/chadodes/MeshToys) toy: it is
 built on the MeshToys partition profile `tlora-dual-1280`, carries the
-`meshtoy:meshcore-companion rev:0.1.5` identity marker, and has the
+`meshtoy:meshcore-companion rev:0.1.6` identity marker, and has the
 MeshToys marketplace web interface built in — so a MeshToys base (either
 Multipass station) can download it from the catalog, verify it, and
 install it into the idle app slot, and the companion itself can browse
@@ -29,14 +29,26 @@ the usual way.
 
 | File | Size | SHA-256 |
 |---|---|---|
-| `meshcore-companion-v0.1.5-app.bin` | 1,299,872 B | `b6ea5bce70df34afc4d7b2b6f40e0b4898458541be6837d6e7b7561d4d2dbf1c` |
-| `meshcore-companion-v0.1.5.bin` (factory) | 1,365,488 B | `3b5a66005bdc8e09a3f8c26ffd4591bd38116224ed3c2362bd4c97238a5fb58c` |
+| `meshcore-companion-v0.1.6-app.bin` | 1,239,776 B | `fd809c31a805236bcb5c7d85cbed2d0999f4bdb9da9fc419164d1c22e9462089` |
+| `meshcore-companion-v0.1.6.bin` (factory) | 1,305,312 B | `1bff7caef800ec6e8d0d2784bd125b60fb42b12e0afeddacf1c15120d2b75fc8` |
 
-The app image fits the 1,310,720 B toy slot and is also under the
-1,300,000 B cap the bases' download verifier enforces — by 128 B, so
-the page copy in the web module is kept deliberately tight. The
+The app image fits the 1,310,720 B toy slot and is under the
+1,300,000 B cap the bases' download verifier enforces by 60,224 B
+(v0.1.6 builds with `-Os -fno-exceptions -fno-rtti`; needs a board
+soak before publishing). The
 generated `partitions.bin` hashes to MD5
 `a039c66cd3488176037b616b7595fe72` — the `tlora-dual-1280` profile.
+
+## Changes in v0.1.6 — automatic adverts
+
+**Automatic adverts (companion):** dashboard checkbox + interval
+minutes (default off, 60 min, clamped 5-1440), persisted in the
+companion prefs — the same store the other companion toys share, so
+the setting follows the companion identity across a switch. When on:
+first flood advert ~1 min after boot/enable, then every interval;
+location included per the location-share setting.
+Dashboard card is on the (PIN-less) main page, like the rest of
+this toy's page. Unpublished — board test first.
 
 ## Changes in v0.1.5 — Launch button
 
