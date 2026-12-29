@@ -1,4 +1,4 @@
-# MeshCore Repeater + Companion (MeshToy) — v0.1.5
+# MeshCore Repeater + Companion (MeshToy) — v0.2.2
 
 Two independent MeshCore nodes on one LilyGO T-LoRa Dual board.
 **No forwarding/bridging between the radios.**
@@ -7,6 +7,8 @@ Two independent MeshCore nodes on one LilyGO T-LoRa Dual board.
   (flood/direct forwarding) always on, repeater-type adverts with
   optional location broadcast (zero-hop every 30 min, flood every 12 h,
   plus one of each shortly after boot and after settings save).
+  Since v0.2.0 it also answers admin login/CLI and MeshBud-style bot
+  commands (below).
 - **Radio 2 — Companion.** Normal MeshCore companion node; the phone
   app connects over Wi-Fi IP, TCP port 5000 (not Bluetooth). Repeat is
   forced off on this radio.
@@ -33,6 +35,15 @@ Catalog downloads are validated before they are cached (with verbose
 errors when a download or check fails, since v0.1.2), and a switch is
 verified before the page claims it took (v0.1.3). v0.1.4 fixes an RX
 crash. v0.1.5 makes Enter submit the PIN unlock in the dashboard.
+v0.2.0 adds the repeater admin login/CLI and bot; PIN-gated settings
+gain the admin password field and bot/Public/#test toggles, and
+`/json` reports bot stats (`bot.answered`, toggles). v0.2.1 fixes a
+dashboard JavaScript syntax error (missing quote in the switch
+timeout message) that left the page stuck at "starting…". v0.2.2
+PIN-gates `/flash`, `/flash-upload` and `/switch` behind the same
+unlocked session as settings (unauthenticated requests get 401;
+unlock on the dashboard first), and labels Radio 1 "Repeater / Bot"
+in settings.
 
 ![Settings](docs/images/settings.png)
 
@@ -45,6 +56,37 @@ Do not transmit on 433/868 MHz profiles into the 915 MHz antenna path.
 On serial-adapter power keep TX at 11 dBm or lower; 22 dBm needs a
 real 5 V supply. Antennas before power.
 
+## Repeater admin + bot (v0.2.0)
+
+**Admin login/CLI.** Log in to the repeater from the MeshCore app like
+a room server: admin password default `change-me` (change it in the
+dashboard settings or with the CLI `password <new>`; persisted in the
+repeater prefs — the same `/rep_*` store the Room toy uses, so the
+password and sticky-admin contacts carry across a room/repeater
+switch). Admin is sticky per identity. CLI (CLI_DATA/CLI_COMMAND,
+`XX|` prefix reflected): `password <new>`, `set name <name>`,
+`get name`, `get radio`, `get tx`, `ver`.
+
+**Bot.** Listens on the **Public** channel, the **#test** hashtag
+channel and **DMs to the repeater identity**; replies flood back on
+the same channel/DM. Prefix `!` or `/` is optional, first word is
+case-insensitive:
+
+- `!test [phrase]` / `!t` — `<name> test ok hops=N path=AB>CD SNR x.x RSSI -xx`
+- `!path` / `!decode` / `!route` — full path hashes + last-hop SNR/RSSI
+- `!ping` — Pong + hops/SNR; `!hello`; `!help`
+- `!dice [XdN]` (default 1d6), `!roll [max]` (default 100),
+  `!magic8 <question>`
+
+Rate limit: 1 reply / 10 s per source (Public, #test, DM) plus a 3 s
+global floor; own messages and non-command chatter are ignored.
+Dashboard toggles (PIN-gated, persisted): bot on/off, Public on/off,
+#test on/off — DMs follow the bot toggle. DM senders must be in the
+repeater's contacts: chat adverts auto-add (oldest non-favourite
+evicted when full; admins are favourites and never evicted), so send
+an advert first if a DM gets no reply. No `multitest` (did not fit
+the 1,300,000 B cap alongside everything else).
+
 ## Wi-Fi setup
 
 Improv (web flasher) or serial `w` scan-and-pick at 115200. Credentials
@@ -55,22 +97,25 @@ other MeshToys.
 
 ## Bins
 
-- `multipass-repeater-companion-v0.1.5-app.bin` — 1,293,328 B,
-  SHA-256 1368f05d0e3e76c75c4da4ab9c5df20f932587d115fd37041f868ba16869c7e2
-  (OTA / app-slot flash; headroom 6,672 B under the 1,300,000 B cap)
-- `multipass-repeater-companion-v0.1.5.bin` — 1,358,864 B,
-  SHA-256 83bd0326fe2c9f64a08f65a4adaa5bd9f29f0650658dc7fe598a4eb8b2794843
+- `multipass-repeater-companion-v0.2.2-app.bin` — 1,299,936 B,
+  SHA-256 8baa3128fbf055d6700c11f878fb806f07d8574ceb6349a0b7483ff806de3f0a
+  (OTA / app-slot flash; headroom 64 B under the 1,300,000 B cap)
+- `multipass-repeater-companion-v0.2.2.bin` — 1,365,472 B,
+  SHA-256 efce3374c1d3ef90c7c10d18e2c87f68aedd4848502775117a9b10937b655f3e
   (flash at 0x0; wipes NVS — Wi-Fi, settings, identities)
 
-Marker `meshtoy:multipass-repeater-companion rev:0.1.5` (once).
+Marker `meshtoy:multipass-repeater-companion rev:0.2.2` (once).
 Partitions identical to other MeshToys (partitions.bin MD5
 a039c66cd3488176037b616b7595fe72).
 
 ## Known limits vs a dedicated repeater
 
-No admin login/remote CLI, neighbour list, region scopes, stats
-replies or discovery responses — it is a companion-class node with
-repeat enabled and repeater adverts, not the `simple_repeater` app.
+Admin login/CLI is the lean subset above (no neighbour list, region
+scopes, stats replies or discovery responses) — it is a
+companion-class node with repeat enabled and repeater adverts, not
+the `simple_repeater` app. Bot replies are rate-limited (above) and
+the last-hop RSSI is the most recent RX reading, so it can lag the
+SNR (which is per-packet) if another packet lands first.
 Contacts capped at 80, group channels 8, offline queue 16. The two
 radios never transmit simultaneously (TX mutex defers via CAD retry).
 

@@ -38,17 +38,39 @@
 #include "mbedtls/sha256.h"
 
 #include "meshtoy_web.h"
+#include "meshtoy_rev.h"
+#include "rep_bot.h"
 #include <MyMesh.h>
 
 static MyMesh* gRepeater = nullptr;
 static MyMesh* gCompanion = nullptr;
 void rcWebSetMeshes(MyMesh* repeater, MyMesh* companion) { gRepeater = repeater; gCompanion = companion; }
 
-#define FW_REV "0.1.5"
+#define FW_REV MESHTOY_FW_REV  // meshtoy_rev.h - single source of truth
 
 const char *meshtoyMarker();  // meshtoy_marker.cpp - keeps the marker linked
 
 static WebServer webServer(80);
+// PIN gate (default 1234, NVS multipass-repeater-companion): settings,
+// /flash and /switch all require the unlocked session cookie.
+static String gUnlockToken;
+static String rcPin() {
+  Preferences nvs;
+  nvs.begin("multipass-repeater-companion", true);
+  String pin = nvs.getString("pin", "1234");
+  nvs.end();
+  return pin;
+}
+static bool rcUnlocked() {
+  if (!gUnlockToken.length()) return false;
+  String cookie = webServer.header("Cookie");
+  return cookie.indexOf("mpauth=" + gUnlockToken) >= 0;
+}
+static bool requireUnlocked() {
+  if (rcUnlocked()) return true;
+  webServer.send(401, "application/json", "{\"error\":\"locked - unlock with PIN first\"}");
+  return false;
+}
 static bool webStarted = false;
 static uint32_t gRebootDueMs = 0;
 
@@ -385,6 +407,7 @@ static void partnerScan(bool force)
 
 static void handleSwitch()
 {
+  if (!requireUnlocked()) return;
   if (gUpActive || gDlState == DL_START || gDlState == DL_STREAM) {
     webServer.send(409, "application/json",
                    "{\"error\":\"a firmware write is in progress\"}");
@@ -893,6 +916,7 @@ static void handleFlashUploadData()
     gUpReceived = 0;
     gUpWalk = ImgWalk();
     gUpActive = false;
+    if (!rcUnlocked()) { gUpError = "locked - unlock with PIN first"; return; }
     if (gDlState == DL_START || gDlState == DL_STREAM) {
       gUpError = "a marketplace download is running";
       return;
@@ -964,33 +988,45 @@ static String flashPageHead()
 
 static void handleFlashPage()
 {
+  if (!rcUnlocked()) {
+    webServer.send(401, "text/html", flashPageHead() +
+      "<section class=\"c\"><h2 style=\"margin-top:0\">Locked</h2>"
+      "<p>Unlock on the <a href=\"/\">main page</a> first, "
+      "</p></section></div></body></html>");
+    return;
+  }
   const esp_partition_t *other = otherAppPartition();
   String slot = other ? String(other->label) : String("?");
   String kb = other ? String(other->size / 1024) : String("0");
   String h = flashPageHead();
-  h += "<section class=\"c\"><h2 style=\"margin-top:0\">Manual flash (back door)</h2>"
+  h += "<section class=\"c\"><h2 style=\"margin-top:0\">Manual flash</h2>"
        "<p>Writes the file <b>directly into the idle app slot (" +
        slot + ", " + kb +
-       " KB)</b> - a back door past the marketplace: no marker checks, "
-       "only a valid image that fits. Running firmware untouched; boot "
-       "it with Switch on the "
+       " KB)</b> - no marker checks. Running firmware untouched; boot it with Switch on the "
        "<a href=\"/\">main page</a>.</p>"
        "<form method=\"POST\" action=\"/flash-upload\" enctype=\"multipart/form-data\">"
        "<p><input type=\"file\" name=\"firmware\" accept=\".bin\"></p>"
-       "<p><button class=\"btn\" type=\"submit\">Upload &amp; write idle slot</button></p>"
+       "<p><button class=\"btn\" type=\"submit\">Upload &amp; write</button></p>"
        "</form></section></div></body></html>";
   webServer.send(200, "text/html", h);
 }
 
 static void handleFlashUploadDone()
 {
+  if (!gUpOk && !rcUnlocked()) {
+    webServer.send(401, "text/html", flashPageHead() +
+      "<section class=\"c\"><h2 style=\"margin-top:0\">Locked</h2>"
+      "<p>Nothing written. Unlock on the "
+      "<a href=\"/\">main page</a> first.</p></section></div></body></html>");
+    return;
+  }
   const esp_partition_t *other = otherAppPartition();
   String slot = other ? String(other->label) : String("?");
   String h = flashPageHead();
   if (gUpOk) {
     h += "<section class=\"c\"><h2 style=\"margin-top:0\">Written to " + slot +
          "</h2><p>" + String(gUpReceived) +
-         " bytes written and structure-checked. Boot it with "
+         " bytes written. Boot with "
          "Switch on the <a href=\"/\">main page</a>.</p></section>";
   } else {
     h += "<section class=\"c\"><h2 style=\"margin-top:0\">Flash failed</h2><p>" +
@@ -1068,20 +1104,6 @@ static String radioJson(MyMesh* m, const char* role) {
   j += "}";
   return j;
 }
-// PIN gate for settings (default 1234, NVS multipass-repeater-companion)
-static String gUnlockToken;
-static String rcPin() {
-  Preferences nvs;
-  nvs.begin("multipass-repeater-companion", true);
-  String pin = nvs.getString("pin", "1234");
-  nvs.end();
-  return pin;
-}
-static bool rcUnlocked() {
-  if (!gUnlockToken.length()) return false;
-  String cookie = webServer.header("Cookie");
-  return cookie.indexOf("mpauth=" + gUnlockToken) >= 0;
-}
 static void handleUnlock() {
   if (webServer.arg("pin") != rcPin()) {
     webServer.send(401, "application/json", "{\"error\":\"wrong PIN\"}");
@@ -1101,7 +1123,15 @@ static void handleSettings() {
     if (i) j += ",";
     j += "\"" + jsonEscape(kRcProfiles[i].name) + "\"";
   }
-  j += "],\"radios\":[" + radioJson(gRepeater, "repeater") + "," + radioJson(gCompanion, "companion") + "]}";
+  j += "],\"radios\":[" + radioJson(gRepeater, "repeater") + "," + radioJson(gCompanion, "companion") + "]";
+  if (gRepeater) {
+    NodePrefs* rp = gRepeater->getNodePrefs();
+    char bb[64];
+    snprintf(bb, sizeof(bb), ",\"adminPw\":\"%s\",\"botFlags\":%u",
+             jsonEscape(rp->password).c_str(), rp->bot_flags);
+    j += bb;
+  }
+  j += "}";
   webServer.send(200, "application/json", j);
 }
 static bool applyRoleSettings(MyMesh* m, const char* pfx) {
@@ -1144,6 +1174,14 @@ static void handleSettingsSave() {
   }
   applyRoleSettings(gRepeater, "r_");
   applyRoleSettings(gCompanion, "c_");
+  if (gRepeater) {
+    NodePrefs* rp = gRepeater->getNodePrefs();
+    String ap = webServer.arg("adminpw");
+    if (ap.length()) { strncpy(rp->password, ap.c_str(), sizeof(rp->password)-1); rp->password[sizeof(rp->password)-1]=0; }
+    if (webServer.hasArg("boton"))
+      rp->bot_flags = (webServer.arg("boton")=="1"?1:0) | (webServer.arg("botpub")=="1"?2:0) | (webServer.arg("bottest")=="1"?4:0);
+    gRepeater->savePrefs();
+  }
   String newPin = webServer.arg("newpin");
   if (newPin.length() >= 4) {
     Preferences nvs;
@@ -1179,6 +1217,13 @@ static void handleJson()
        "\",\"otherValid\":" + String(otherSlotValid() ? "true" : "false") +
        "},";
   partnerScan(false);
+  if (gRepeater) {
+    uint8_t bf = gRepeater->getNodePrefs()->bot_flags;
+    char bb[96];
+    snprintf(bb, sizeof(bb), "\"bot\":{\"answered\":%u,\"on\":%s,\"public\":%s,\"test\":%s},",
+             repBotAnswered(), bf&1?"true":"false", bf&2?"true":"false", bf&4?"true":"false");
+    j += bb;
+  }
   j += "\"radios\":[" + radioJson(gRepeater, "repeater") + "," + radioJson(gCompanion, "companion") + "],";
   j += "\"partner\":{\"slotPartner\":" +
        String(pSlotPartner ? "true" : "false") + ",\"slotRev\":\"" + pSlotRev +
@@ -1226,8 +1271,8 @@ a{color:var(--cyan)}
 <section class="card">
 <h2>Radios</h2>
 <p class="ex" id="radios">loading&hellip;</p>
-<p class="ex">Radio 1 is the repeater node; Radio 2 is the companion the
-MeshCore app connects to over Wi-Fi (TCP 5000). No forwarding between them.</p>
+<p class="ex" id="botstats"></p>
+<p class="ex">Radio 1 repeater/bot, Radio 2 companion (TCP 5000). Bot: !help.</p>
 </section>
 
 <section class="card">
@@ -1238,10 +1283,13 @@ MeshCore app connects to over Wi-Fi (TCP 5000). No forwarding between them.</p>
 </div>
 <div id="setbox" style="display:none">
 <div id="setforms"></div>
+<div class="row" style="margin-top:10px"><input id="adminpw" placeholder="Admin password">
+<label class="ex"><input id="boton" type="checkbox"> bot</label>
+<label class="ex"><input id="botpub" type="checkbox"> Public</label>
+<label class="ex"><input id="bottest" type="checkbox"> #test</label></div>
 <div class="row" style="margin-top:10px"><input id="newpin" type="password" inputmode="numeric" placeholder="New PIN (optional)">
 <button id="savebtn" class="btn">Save settings</button><span id="setmsg" class="ex"></span></div>
-<p class="ex">TX power: use 11 dBm on serial-adapter power; 22 dBm needs a real 5 V supply.
-433/868 MHz presets tune, but this board's antenna path is 915 MHz.</p>
+<p class="ex">TX 11 dBm max on serial power; 22 needs real 5 V.</p>
 </div>
 </section>
 
@@ -1249,15 +1297,12 @@ MeshCore app connects to over Wi-Fi (TCP 5000). No forwarding between them.</p>
 <h2>Firmware switch</h2>
 <p class="ex" id="swinfo">&mdash;</p>
 <div class="row"><button id="swbtn" class="btn">Switch</button><span id="swmsg" class="ex"></span></div>
-<p class="ex">Switching boots the firmware in the other app slot, fully
-offline. Settings below are PIN-locked.</p>
+<p class="ex">Boots other slot, offline. Unlock above first.</p>
 </section>
 
 <section class="card" id="escard" style="display:none">
-<h2>WiFi credentials needed</h2>
-<p class="ex">The firmware you switch to may have no WiFi credentials of
-its own. Enter the network - it adopts these from the shared escrow
-on first boot.</p>
+<h2>WiFi credentials</h2>
+<p class="ex">Other firmware may adopt these on first boot.</p>
 <div class="row"><input id="esid" type="text" placeholder="WiFi SSID" autocomplete="off">
 <input id="espw" type="password" placeholder="WiFi password"></div>
 <div class="row" style="margin-top:10px"><button id="essave" class="btn">Save &amp; continue</button>
@@ -1274,7 +1319,7 @@ on first boot.</p>
 <div id="mpbarwrap" style="display:none" class="bar"><i id="mpbar"></i></div>
 </section>
 
-<footer>Repeater+Companion toy rev <span id="revV">&mdash;</span> &middot; JSON at <a href="/json">/json</a> &middot; manual flash at <a href="/flash">/flash</a> &middot; MeshToys by Chad Ringstrom 2026</footer>
+<footer>Rev <span id="revV">&mdash;</span> &middot; <a href="/json">/json</a> &middot; <a href="/flash">/flash</a> &middot; MeshToys by Chad Ringstrom 2026</footer>
 </div>
 <script>
 function $(i){return document.getElementById(i)}
@@ -1288,6 +1333,7 @@ if(p.slotPartner) t="Other slot: MeshToys firmware rev "+(p.slotRev||"?")+". Swi
 else if(p.slotValid) t="Other slot: unmarked firmware. Switch boots it.";
 else t="Nothing to switch to yet - download a toy below.";
 $("swinfo").textContent=t;
+if(j.bot) $("botstats").textContent="Bot "+(j.bot.on?"on":"off")+" \u00B7 Public "+(j.bot.public?"on":"off")+" \u00B7 #test "+(j.bot.test?"on":"off")+" \u00B7 "+j.bot.answered+" answered";
 if(j.radios) $("radios").innerHTML=j.radios.map(function(r){return "<b>"+r.role+"</b> "+r.name+" ("+r.id+") \u00B7 "+r.freq+" MHz SF"+r.sf+" BW"+r.bw+" CR"+r.cr+" \u00B7 TX "+r.tx+" dBm \u00B7 RX "+r.rx+" TX "+r.txpkts+" \u00B7 noise "+r.noise+" dBm"}).join("<br>");
 }).catch(function(){});
 }
@@ -1319,8 +1365,8 @@ n++;
 fetch("/json").then(r=>r.json()).then(j=>{
 var sig=(j.toy||j.station||"")+"/"+(j.rev||""); last=sig;
 if(dn||(window.gOwnRev&&sig!==sig0)){clearInterval(iv);$("swmsg").textContent="Switched - now running "+(j.toy||j.station||"the other firmware")+" rev "+(j.rev||"?")+". Reloading\u2026";setTimeout(()=>location.reload(),2500);}
-else if(n>=40){clearInterval(iv);$("swmsg").textContent="Switch did not take after "+Math.round((Date.now()-t0)/1000)+"s - still answering as "+last+". Try again.";}
-}).catch(()=>{dn=true;if(n>=40){clearInterval(iv);$("swmsg").textContent="Device did not come back after "+Math.round((Date.now()-t0)/1000)+"s (last seen "+(last||"nothing")+"). Check power/serial; it may have switched and joined another network.";}});
+else if(n>=40){clearInterval(iv);$("swmsg").textContent="Switch did not take ("+Math.round((Date.now()-t0)/1000)+"s, still "+last+"). Try again.";}
+}).catch(()=>{dn=true;if(n>=40){clearInterval(iv);$("swmsg").textContent="No answer after "+Math.round((Date.now()-t0)/1000)+"s (last "+(last||"nothing")+"). Check power/serial; may have switched networks.";}});
 },1500);
 });
 }
@@ -1335,8 +1381,8 @@ async function loadToys(){ try{ const j=await (await fetch("/toys")).json(); ren
 function renderToys(j){
 const info=$("mpinfo"), box=$("mptoys"); if(!info||!box) return;
 if(j.error) info.textContent="Catalog: "+j.error;
-else if(j.fetched) info.textContent="Catalog from the MeshToys repo"+(j.updated?(" (updated "+j.updated+")"):"")+".";
-else info.textContent="No catalog cached yet - tap Refresh catalog.";
+else if(j.fetched) info.textContent="Catalog"+(j.updated?(" (updated "+j.updated+")"):"")+".";
+else info.textContent="No catalog cached - Refresh.";
 const dl=j.download||{state:"idle"};
 const busy=(dl.state==="start"||dl.state==="stream");
 const own=(j.toys||[]).filter(function(t){return t.status==="running"})[0];
@@ -1354,7 +1400,7 @@ d.style.cssText="border:1px solid var(--line);border-radius:10px;padding:10px 12
 const h=document.createElement("div");
 const nm=document.createElement("b"); nm.textContent=t.name+" v"+t.version+" \u00B7 "+(t.size/1024).toFixed(0)+" KB"; h.appendChild(nm);
 const st=document.createElement("span"); st.style.cssText="float:right;font-weight:700";
-if(t.status==="running"){ st.textContent="Running now"+(t.update?" \u00B7 update v"+t.version:""); st.style.color="var(--lime)"; }
+if(t.status==="running"){ st.textContent=t.update?"Running \u00B7 update v"+t.version+" available":"Running now \u00B7 up to date"; st.style.color="var(--lime)"; }
 else if(t.status==="installed"){ st.textContent="In the other slot (rev "+t.installedRev+")"+(t.update?" \u00B7 update v"+t.version:""); st.style.color="var(--cyan)"; }
 else { st.textContent="Not installed"; st.style.color="var(--mut)"; }
 h.appendChild(st); d.appendChild(h);
@@ -1370,7 +1416,7 @@ const bw=$("mpbarwrap"), bar=$("mpbar");
 if(busy){ bw.style.display=""; const pct=dl.total?Math.floor(100*dl.received/dl.total):0; bar.style.width=pct+"%"; $("mpmsg").textContent="Downloading "+(dl.id||"")+" \u2026 "+pct+"%"; if(!mpTimer) mpTimer=setInterval(loadToys,2000); }
 else { bw.style.display="none"; if(mpTimer){ clearInterval(mpTimer); mpTimer=null; }
 if(dl.state==="error"){ $("mpmsg").textContent="Download failed: "+(dl.error||"unknown"); gAutoSwitch=false; }
-else if(dl.state==="done"){ if(gAutoSwitch){ gAutoSwitch=false; $("mpmsg").textContent="Installed - switching\u2026"; doSwitch(); } else $("mpmsg").textContent="Installed in the other slot - Launch boots it."; } }
+else if(dl.state==="done"){ if(gAutoSwitch){ gAutoSwitch=false; $("mpmsg").textContent="Installed - switching\u2026"; doSwitch(); } else $("mpmsg").textContent="Installed - Launch boots it."; } }
 }
 async function dlToy(id){ $("mpmsg").textContent="Starting download\u2026"; try{ const r=await mpPost("/toy-download",{id:id}); if(r.ok){ if(!mpTimer) mpTimer=setInterval(loadToys,2000); loadToys(); } else $("mpmsg").textContent=r.error||"Could not start the download."; }catch(e){ $("mpmsg").textContent="Request failed."; } }
 $("mprefresh").onclick=async function(){ $("mpmsg").textContent="Fetching catalog\u2026"; try{ const r=await mpPost("/toys-refresh",{}); if(r.ok){ $("mpmsg").textContent="Catalog refreshed."; loadToys(); } else $("mpmsg").textContent=r.error||"Refresh failed."; }catch(e){ $("mpmsg").textContent="Request failed. Try again."; } };
@@ -1384,13 +1430,15 @@ return '<h3 style="margin:12px 0 6px">'+title+'</h3><div class="row">'
 +'<label class="ex">TX dBm <input id="'+pfx+'tx" type="number" min="-9" max="22" value="'+r.tx+'" style="width:70px"></label></div>'
 +'<div class="row" style="margin-top:8px"><input id="'+pfx+'lat" value="'+r.lat+'" placeholder="Latitude">'
 +'<input id="'+pfx+'lon" value="'+r.lon+'" placeholder="Longitude">'
-+'<label class="ex"><input id="'+pfx+'loc" type="checkbox"'+(r.locShare?' checked':'')+'> share location in adverts</label></div>';
++'<label class="ex"><input id="'+pfx+'loc" type="checkbox"'+(r.locShare?' checked':'')+'> share location</label></div>';
 }
 async function loadSettings(){
 try{ const j=await (await fetch("/settings")).json();
 if(j.locked){ $("lockbox").style.display=""; $("setbox").style.display="none"; return; }
 gProfiles=j.profiles||[];
-$("setforms").innerHTML=roleForm("r_","Radio 1 - Repeater",j.radios[0])+roleForm("c_","Radio 2 - Companion",j.radios[1]);
+$("setforms").innerHTML=roleForm("r_","Radio 1 - Repeater / Bot",j.radios[0])+roleForm("c_","Radio 2 - Companion",j.radios[1]);
+$("adminpw").value=j.adminPw||""; var bf=j.botFlags==null?7:j.botFlags;
+$("boton").checked=!!(bf&1); $("botpub").checked=!!(bf&2); $("bottest").checked=!!(bf&4);
 $("lockbox").style.display="none"; $("setbox").style.display="";
 }catch(e){}
 }
@@ -1401,7 +1449,7 @@ if(r.ok){ $("lockmsg").textContent=""; loadSettings(); } else $("lockmsg").textC
 };
 $("pin").onkeydown=function(e){ if(e.key==="Enter") $("unlockbtn").click(); };
 $("savebtn").onclick=async function(){
-const o={newpin:$("newpin").value};
+const o={newpin:$("newpin").value,adminpw:$("adminpw").value,boton:$("boton").checked?"1":"0",botpub:$("botpub").checked?"1":"0",bottest:$("bottest").checked?"1":"0"};
 ["r_","c_"].forEach(function(pfx){
 o[pfx+"name"]=$(pfx+"name").value; o[pfx+"profile"]=$(pfx+"profile").value;
 o[pfx+"tx"]=$(pfx+"tx").value; o[pfx+"lat"]=$(pfx+"lat").value; o[pfx+"lon"]=$(pfx+"lon").value;

@@ -4,6 +4,7 @@
 #include <WiFi.h>
 #include "rc_serial.h"
 #include "meshtoy_web.h"
+#include "meshtoy_rev.h"
 #include <MyMesh.h>
 
 static MyMesh* gCompanion = nullptr;
@@ -183,7 +184,7 @@ static void improvRpc(const uint8_t* d, uint8_t len) {
   } else if (cmd == 0x03) {    // device info
     const char* s[4] = {
       "MeshCore Repeater + Companion (T-LoRa Dual)",
-      "0.1.5",
+      MESHTOY_FW_REV,
       "ESP32-PICO-D4",
       gCompanion ? gCompanion->getNodeName() : "Multipass RC"
     };
